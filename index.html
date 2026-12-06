@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ChessMate Pro — 1800 Elo Training Suite</title>
+  <title>EloForge — 1800 Elo Chess Training Suite</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="logo">♟️ ChessMate <span class="badge-pro">1800 Pro</span></div>
+    <div class="logo">♟️ EloForge <span class="badge-pro">1800 Pro</span></div>
     <nav class="tabs">
       <button id="tab-play" class="tab-btn active">Play vs Adaptive Bot</button>
       <button id="tab-practice" class="tab-btn">1800 Elo Academy</button>
@@ -25,15 +25,14 @@
   </header>
 
   <main class="container">
-    <!-- Left Column: Eval Bar + Chessboard + Clocks -->
     <section class="board-section">
       <div class="player-bar top-bar">
         <div class="player-info">
-          <span id="opponent-name">Adaptive Bot (1000)</span>
+          <span id="opponent-name">ChessMate Bot (1000 Elo) • Black</span>
           <span id="top-captured" class="captured-row"></span>
         </div>
         <div class="player-meta">
-          <span id="game-status" class="status-pill">Your Turn</span>
+          <span id="game-status" class="status-pill">White to Move</span>
           <div id="top-clock" class="chess-clock hidden">10:00</div>
         </div>
       </div>
@@ -67,9 +66,7 @@
       </div>
     </section>
 
-    <!-- Right Column: Context Panel -->
     <aside class="sidebar">
-      <!-- PLAY PANEL -->
       <div id="panel-play" class="panel active">
         <div class="panel-header-row">
           <h2>Match Setup & Analysis</h2>
@@ -133,7 +130,6 @@
         </div>
       </div>
 
-      <!-- ADVANCED PRACTICE PANEL -->
       <div id="panel-practice" class="panel">
         <div class="academy-header">
           <div class="panel-header-row">
@@ -170,7 +166,7 @@
             </div>
             <h3 id="lesson-title">Select a module above</h3>
             <p id="lesson-desc" class="lesson-desc"></p>
-            
+
             <div id="coach-feedback" class="feedback neutral">
               Play your move on the board (smooth drag or click).
             </div>
@@ -204,7 +200,6 @@
     </aside>
   </main>
 
-  <!-- Account / Cross-Device Elo Modal -->
   <div id="auth-modal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
@@ -230,7 +225,7 @@
           </div>
           <div class="control-group">
             <label for="auth-password">Password</label>
-            <input type="password" id="auth-password" required minlength="4" placeholder="••••••••">
+            <input type="password" id="auth-password" required minlength="6" placeholder="••••••••">
           </div>
           <button id="btn-auth-submit" type="submit" class="btn primary">Sign In</button>
         </form>
@@ -251,7 +246,6 @@
     </div>
   </div>
 
-  <!-- Floating Smooth Drag Ghost -->
   <div id="floating-piece" class="floating-piece hidden"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
