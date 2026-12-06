@@ -197,6 +197,48 @@ const AuthService = (() => {
     return accounts[session.email] || null;
   }
 
+  async function fetchTopLeaderboard(session, limit = 100) {
+    if (session && session.mode === "supabase" && hasSupabaseConfig() && session.token) {
+      const rows = await supabaseRequest(
+        `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=${limit}`,
+        "GET",
+        null,
+        session.token
+      ).catch(() => []);
+
+      if (Array.isArray(rows)) {
+        return rows.map((r) => ({
+          id: r.id || "",
+          username: r.username ?? "",
+          elo: typeof r.elo === "number" ? r.elo : ""
+        }));
+      }
+    }
+
+    const accounts = loadLocalAccounts();
+    const list = Object.values(accounts).map((acc, idx) => ({
+      id: acc.email || `local_${idx}`,
+      username: acc.username ?? "",
+      elo: typeof acc.elo === "number" ? acc.elo : ""
+    }));
+
+    if (session && session.email && !list.some((x) => x.id === session.email)) {
+      list.push({
+        id: session.email,
+        username: session.username ?? "",
+        elo: parseInt(localStorage.getItem("eloforge_rating"), 10) || ""
+      });
+    }
+
+    list.sort((a, b) => {
+      const aNum = typeof a.elo === "number" ? a.elo : -Infinity;
+      const bNum = typeof b.elo === "number" ? b.elo : -Infinity;
+      return bNum - aNum;
+    });
+
+    return list.slice(0, limit);
+  }
+
   async function syncProgress(session, progressData) {
     if (!session) return;
     if (session.mode === "supabase" && hasSupabaseConfig() && session.userId && session.token) {
@@ -237,6 +279,7 @@ const AuthService = (() => {
     signUp,
     signIn,
     fetchCloudProfile,
+    fetchTopLeaderboard,
     syncProgress,
     signOut
   };
