@@ -3,33 +3,51 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EloForge — 1800 Elo Chess Training Suite</title>
+  <title>EloForge — Precision Chess Training & 1800 Academy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <div class="logo">♟️ EloForge <span class="badge-pro">1800 Pro</span></div>
-    <nav class="tabs">
-      <button id="tab-play" class="tab-btn active">Play vs Adaptive Bot</button>
-      <button id="tab-practice" class="tab-btn">1800 Elo Academy</button>
-      <button id="tab-leaderboard" class="tab-btn">Top 100</button>
-    </nav>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <header class="top-nav">
+    <div class="brand-cluster">
+      <div class="logo">
+        <span class="logo-emblem">♚</span>
+        <span class="logo-text">EloForge</span>
+        <span class="badge-pro">1800 Studio</span>
+      </div>
+      <nav class="tabs" aria-label="Primary Navigation">
+        <button id="tab-play" class="tab-btn active">⚔️ Play vs Bot</button>
+        <button id="tab-practice" class="tab-btn">🎓 1800 Academy</button>
+        <button id="tab-leaderboard" class="tab-btn">🏆 Top 100</button>
+      </nav>
+    </div>
+
     <div class="header-right">
-      <button id="btn-sound" class="icon-btn" title="Toggle Sound">🔊</button>
+      <button id="btn-sound" class="icon-btn" title="Toggle Sound (S)" aria-label="Toggle Sound">🔊</button>
       <button id="btn-account" class="account-btn" title="Sign in to sync Elo across devices">
-        👤 <span id="account-label">Sign In</span>
+        <span class="account-dot"></span>
+        <span id="account-label">Sign In</span>
       </button>
-      <div class="rating-badge">
-        Elo: <span id="user-rating">1000</span>
+      <div class="rating-badge" title="Your Current Elo Rating">
+        <span class="rating-label">ELO</span>
+        <span id="user-rating" class="rating-value">1000</span>
       </div>
     </div>
   </header>
 
   <main class="container">
+    <!-- Board Stage Column -->
     <section class="board-section">
       <div class="player-bar top-bar">
         <div class="player-info">
-          <span id="opponent-name">ChessMate Bot (1000 Elo) • Black</span>
+          <div class="player-title-row">
+            <span class="role-chip bot-chip">AI</span>
+            <span id="opponent-name">EloForge Bot (1000 Elo) • Black</span>
+          </div>
           <span id="top-captured" class="captured-row"></span>
         </div>
         <div class="player-meta">
@@ -39,7 +57,7 @@
       </div>
 
       <div class="board-wrapper">
-        <div class="eval-bar-container" title="Engine Evaluation">
+        <div class="eval-bar-container" title="Engine Position Evaluation">
           <div id="eval-bar-fill" class="eval-bar-fill" style="height: 50%;"></div>
           <span id="eval-score" class="eval-score">0.0</span>
         </div>
@@ -52,7 +70,10 @@
 
       <div class="player-bar bottom-bar">
         <div class="player-info">
-          <span id="player-label">You (White)</span>
+          <div class="player-title-row">
+            <span class="role-chip you-chip">YOU</span>
+            <span id="player-label">You (White)</span>
+          </div>
           <span id="bottom-captured" class="captured-row"></span>
         </div>
         <div class="board-controls">
@@ -67,11 +88,16 @@
       </div>
     </section>
 
+    <!-- Studio Sidebar -->
     <aside class="sidebar">
+      <!-- PLAY PANEL -->
       <div id="panel-play" class="panel active">
         <div class="panel-header-row">
-          <h2>Match Setup & Analysis</h2>
-          <button id="btn-reset" class="btn primary">New Game</button>
+          <div>
+            <h2>Match Setup & Analysis</h2>
+            <p class="panel-sub">Calibrated adaptive sparring & live move coaching</p>
+          </div>
+          <button id="btn-reset" class="btn primary">✦ New Game</button>
         </div>
 
         <div class="settings-grid">
@@ -121,7 +147,7 @@
         </div>
 
         <div class="move-history-box">
-          <h3>Move History (Click any move to inspect)</h3>
+          <h3>Move History <span class="hint-inline">Click any move to inspect</span></h3>
           <div id="move-list" class="move-list"></div>
         </div>
 
@@ -131,10 +157,14 @@
         </div>
       </div>
 
+      <!-- PRACTICE PANEL -->
       <div id="panel-practice" class="panel">
         <div class="academy-header">
           <div class="panel-header-row">
-            <h2>Road to 1800 Academy</h2>
+            <div>
+              <h2>Road to 1800 Academy</h2>
+              <p class="panel-sub">Structured mastery, blunder drills & 60s vision</p>
+            </div>
             <span id="review-badge" class="review-pill hidden">Review Due: 0</span>
           </div>
           <div class="progress-wrapper">
@@ -199,19 +229,48 @@
         </div>
       </div>
 
+      <!-- UPLIFTING TOP 100 LEADERBOARD PANEL -->
       <div id="panel-leaderboard" class="panel">
-        <div class="panel-header-row">
-          <h2>Top 100 Elo Leaderboard</h2>
-          <button id="btn-refresh-leaderboard" class="btn secondary small-btn">↻ Refresh</button>
+        <div class="leaderboard-hero">
+          <div class="panel-header-row">
+            <div>
+              <span class="hero-kicker">HALL OF RATINGS</span>
+              <h2>🏆 Top 100 Elo Ascent</h2>
+            </div>
+            <button id="btn-refresh-leaderboard" class="btn secondary small-btn">↻ Refresh</button>
+          </div>
+          <p class="subtitle">Every rating climb shapes the ladder. Ranks #1–#100 stay in place—open spots remain ready and blank.</p>
+
+          <div id="leaderboard-podium" class="podium-grid" aria-label="Top Three Players">
+            <div class="podium-card silver" data-podium-rank="2">
+              <div class="podium-medal">🥈</div>
+              <div class="podium-rank">#2</div>
+              <div class="podium-name" id="podium-2-name"></div>
+              <div class="podium-elo" id="podium-2-elo"></div>
+            </div>
+            <div class="podium-card gold" data-podium-rank="1">
+              <div class="podium-crown">👑</div>
+              <div class="podium-medal">🥇</div>
+              <div class="podium-rank">#1</div>
+              <div class="podium-name" id="podium-1-name"></div>
+              <div class="podium-elo" id="podium-1-elo"></div>
+            </div>
+            <div class="podium-card bronze" data-podium-rank="3">
+              <div class="podium-medal">🥉</div>
+              <div class="podium-rank">#3</div>
+              <div class="podium-name" id="podium-3-name"></div>
+              <div class="podium-elo" id="podium-3-elo"></div>
+            </div>
+          </div>
         </div>
-        <p class="subtitle">Ranked 1–100 by Elo. Empty slots and blank fields stay blank.</p>
+
         <div class="leaderboard-table-wrap">
           <table class="leaderboard-table">
             <thead>
               <tr>
-                <th>#</th>
+                <th>Rank</th>
                 <th>Player</th>
-                <th>Elo</th>
+                <th>Rating</th>
               </tr>
             </thead>
             <tbody id="leaderboard-body"></tbody>
