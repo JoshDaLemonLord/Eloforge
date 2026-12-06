@@ -12,6 +12,7 @@
     <nav class="tabs">
       <button id="tab-play" class="tab-btn active">Play vs Adaptive Bot</button>
       <button id="tab-practice" class="tab-btn">1800 Elo Academy</button>
+      <button id="tab-leaderboard" class="tab-btn">Top 100</button>
     </nav>
     <div class="header-right">
       <button id="btn-sound" class="icon-btn" title="Toggle Sound">🔊</button>
@@ -195,6 +196,26 @@
 
           <button id="btn-start-vision" class="btn primary">Start 60s Vision Drill</button>
           <div id="vision-feedback" class="feedback neutral">Tip: White's a1 is dark; calculate rank/file coordinates fast!</div>
+        </div>
+      </div>
+
+      <div id="panel-leaderboard" class="panel">
+        <div class="panel-header-row">
+          <h2>Top 100 Elo Leaderboard</h2>
+          <button id="btn-refresh-leaderboard" class="btn secondary small-btn">↻ Refresh</button>
+        </div>
+        <p class="subtitle">Ranked 1–100 by Elo. Empty slots and blank fields stay blank.</p>
+        <div class="leaderboard-table-wrap">
+          <table class="leaderboard-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Player</th>
+                <th>Elo</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboard-body"></tbody>
+          </table>
         </div>
       </div>
     </aside>
