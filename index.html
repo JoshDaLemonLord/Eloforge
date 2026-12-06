@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChessMate Pro — 1800 Elo Training Suite</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="logo">♟️ ChessMate <span class="badge-pro">1800 Pro</span></div>
+    <nav class="tabs">
+      <button id="tab-play" class="tab-btn active">Play vs Adaptive Bot</button>
+      <button id="tab-practice" class="tab-btn">1800 Elo Academy</button>
+    </nav>
+    <div class="header-right">
+      <button id="btn-sound" class="icon-btn" title="Toggle Sound">🔊</button>
+      <button id="btn-account" class="account-btn" title="Sign in to sync Elo across devices">
+        👤 <span id="account-label">Sign In</span>
+      </button>
+      <div class="rating-badge">
+        Elo: <span id="user-rating">1000</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Left Column: Eval Bar + Chessboard + Clocks -->
+    <section class="board-section">
+      <div class="player-bar top-bar">
+        <div class="player-info">
+          <span id="opponent-name">Adaptive Bot (1000)</span>
+          <span id="top-captured" class="captured-row"></span>
+        </div>
+        <div class="player-meta">
+          <span id="game-status" class="status-pill">Your Turn</span>
+          <div id="top-clock" class="chess-clock hidden">10:00</div>
+        </div>
+      </div>
+
+      <div class="board-wrapper">
+        <div class="eval-bar-container" title="Engine Evaluation">
+          <div id="eval-bar-fill" class="eval-bar-fill" style="height: 50%;"></div>
+          <span id="eval-score" class="eval-score">0.0</span>
+        </div>
+
+        <div class="board-stage">
+          <div id="chessboard" class="chessboard"></div>
+          <svg id="board-arrows" class="board-arrows" viewBox="0 0 800 800"></svg>
+        </div>
+      </div>
+
+      <div class="player-bar bottom-bar">
+        <div class="player-info">
+          <span id="player-label">You (White)</span>
+          <span id="bottom-captured" class="captured-row"></span>
+        </div>
+        <div class="board-controls">
+          <div id="bottom-clock" class="chess-clock hidden">10:00</div>
+          <button id="btn-nav-prev" class="btn secondary hidden" title="Previous Move">◀</button>
+          <button id="btn-nav-next" class="btn secondary hidden" title="Next Move">▶</button>
+          <button id="btn-nav-live" class="btn primary hidden" title="Return to Live Board">Live</button>
+          <button id="btn-undo" class="btn secondary" title="Take Back Move (Z)">↩ Undo</button>
+          <button id="btn-flip" class="btn secondary" title="Flip Board (F)">⇅ Flip</button>
+          <button id="btn-hint" class="btn secondary" title="Get Hint (H)">💡 Hint</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Context Panel -->
+    <aside class="sidebar">
+      <!-- PLAY PANEL -->
+      <div id="panel-play" class="panel active">
+        <div class="panel-header-row">
+          <h2>Match Setup & Analysis</h2>
+          <button id="btn-reset" class="btn primary">New Game</button>
+        </div>
+
+        <div class="settings-grid">
+          <div class="control-group">
+            <label for="play-color">Play As</label>
+            <select id="play-color">
+              <option value="w" selected>White</option>
+              <option value="b">Black</option>
+              <option value="random">Random</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label for="time-control">Time Control</label>
+            <select id="time-control">
+              <option value="none" selected>Unlimited</option>
+              <option value="300|0">5 min (Blitz)</option>
+              <option value="600|5">10+5 (Rapid)</option>
+              <option value="900|10">15+10 (Classical)</option>
+            </select>
+          </div>
+
+          <div class="control-group full-width">
+            <label for="bot-skill-override">Bot Elo Target</label>
+            <select id="bot-skill-override">
+              <option value="auto" selected>Auto-Match My Elo</option>
+              <option value="700">Novice (~700 Elo)</option>
+              <option value="1000">Casual (~1000 Elo)</option>
+              <option value="1350">Club Intermediate (~1350 Elo)</option>
+              <option value="1600">Strong Club (~1600 Elo)</option>
+              <option value="1800">1800 Elo Target Bot</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="post-game-card" class="post-game-card hidden">
+          <div class="post-game-header">
+            <strong>Post-Game Report</strong>
+            <span id="game-accuracy-badge" class="acc-pill">Accuracy: --%</span>
+          </div>
+          <p id="game-summary-stats" class="summary-stats"></p>
+          <button id="btn-practice-blunders" class="btn secondary small-btn hidden">🎯 Drill My Blunders in Academy</button>
+        </div>
+
+        <div id="play-coach-banner" class="move-analysis-banner neutral">
+          Make a move or right-click squares/drag to draw analysis arrows.
+        </div>
+
+        <div class="move-history-box">
+          <h3>Move History (Click any move to inspect)</h3>
+          <div id="move-list" class="move-list"></div>
+        </div>
+
+        <div class="fen-loader">
+          <input type="text" id="fen-input" placeholder="Paste custom FEN position...">
+          <button id="btn-load-fen" class="btn secondary">Load FEN</button>
+        </div>
+      </div>
+
+      <!-- ADVANCED PRACTICE PANEL -->
+      <div id="panel-practice" class="panel">
+        <div class="academy-header">
+          <div class="panel-header-row">
+            <h2>Road to 1800 Academy</h2>
+            <span id="review-badge" class="review-pill hidden">Review Due: 0</span>
+          </div>
+          <div class="progress-wrapper">
+            <div class="progress-label">
+              <span>Curriculum Mastery</span>
+              <span id="mastery-count">0 / 16 Solved</span>
+            </div>
+            <div class="progress-track">
+              <div id="mastery-fill" class="progress-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="category-tabs-6">
+          <button class="cat-btn active" data-cat="openings">Openings</button>
+          <button class="cat-btn" data-cat="tactics">Tactics</button>
+          <button class="cat-btn" data-cat="strategy">Strategy</button>
+          <button class="cat-btn" data-cat="endgames">Endgames</button>
+          <button class="cat-btn" data-cat="review">🔁 Review</button>
+          <button class="cat-btn" data-cat="vision">👁️ Vision</button>
+        </div>
+
+        <div id="drill-workspace" class="drill-workspace">
+          <div id="drill-list" class="lesson-selector"></div>
+
+          <div class="coach-box">
+            <div class="coach-header">
+              <span id="drill-elo-tag" class="elo-tag">Target: 1200 Elo</span>
+              <span id="drill-step-tag" class="step-tag">Move 1 of 2</span>
+            </div>
+            <h3 id="lesson-title">Select a module above</h3>
+            <p id="lesson-desc" class="lesson-desc"></p>
+            
+            <div id="coach-feedback" class="feedback neutral">
+              Play your move on the board (smooth drag or click).
+            </div>
+
+            <div class="coach-actions">
+              <button id="btn-retry-lesson" class="btn secondary">↺ Retry</button>
+              <button id="btn-solution" class="btn secondary">👁️ Solution</button>
+              <button id="btn-next-lesson" class="btn primary">Next Drill →</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="vision-workspace" class="vision-box hidden">
+          <div class="vision-top">
+            <div>
+              <h3>60s Board Vision Drill</h3>
+              <p class="subtitle">Train instant square recognition for 1600–1800 calculation speed.</p>
+            </div>
+            <div id="vision-timer" class="vision-timer">60s</div>
+          </div>
+
+          <div class="vision-prompt-card">
+            <div id="vision-prompt" class="vision-prompt">Click "Start Vision Drill" to begin</div>
+            <div id="vision-score" class="vision-score">Score: 0 | Streak: 0</div>
+          </div>
+
+          <button id="btn-start-vision" class="btn primary">Start 60s Vision Drill</button>
+          <div id="vision-feedback" class="feedback neutral">Tip: White's a1 is dark; calculate rank/file coordinates fast!</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Account / Cross-Device Elo Modal -->
+  <div id="auth-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Cross-Device Account & Elo Sync</h3>
+        <button id="btn-close-modal" class="icon-btn">✕</button>
+      </div>
+
+      <div id="auth-logged-out">
+        <p class="subtitle">Sign in or create an account to save and sync your Elo and drill progress.</p>
+        <div class="auth-mode-toggle">
+          <button id="auth-mode-login" class="btn primary small-btn">Sign In</button>
+          <button id="auth-mode-register" class="btn secondary small-btn">Create Account</button>
+        </div>
+
+        <form id="auth-form" class="auth-form">
+          <div id="auth-username-group" class="control-group hidden">
+            <label for="auth-username">Username</label>
+            <input type="text" id="auth-username" placeholder="e.g. TacticalKnight">
+          </div>
+          <div class="control-group">
+            <label for="auth-email">Email</label>
+            <input type="email" id="auth-email" required placeholder="you@example.com">
+          </div>
+          <div class="control-group">
+            <label for="auth-password">Password</label>
+            <input type="password" id="auth-password" required minlength="4" placeholder="••••••••">
+          </div>
+          <button id="btn-auth-submit" type="submit" class="btn primary">Sign In</button>
+        </form>
+        <div id="auth-status-msg" class="auth-msg"></div>
+      </div>
+
+      <div id="auth-logged-in" class="hidden">
+        <div class="profile-summary">
+          <div>Signed in as <strong id="profile-username">Player</strong></div>
+          <div class="subtitle" id="profile-email"></div>
+          <div class="subtitle" id="profile-sync-mode"></div>
+        </div>
+        <div class="modal-footer-actions">
+          <button id="btn-sync-now" class="btn primary">☁️ Sync Now</button>
+          <button id="btn-sign-out" class="btn secondary">Sign Out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Smooth Drag Ghost -->
+  <div id="floating-piece" class="floating-piece hidden"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script src="auth.js"></script>
+  <script src="engine.js"></script>
+  <script src="book.js"></script>
+  <script src="drills.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
