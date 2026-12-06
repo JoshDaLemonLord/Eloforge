@@ -530,6 +530,41 @@ select, input {
 .vision-prompt { font-size: 1.15rem; font-weight: 700; color: #fff; margin-bottom: 0.35rem; }
 .vision-score { font-size: 0.85rem; color: var(--gold); font-weight: 600; }
 
+.leaderboard-table-wrap {
+  max-height: 440px;
+  overflow-y: auto;
+  background: var(--bg-dark);
+  border: 1px solid #333;
+  border-radius: 6px;
+}
+
+.leaderboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.leaderboard-table th,
+.leaderboard-table td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid #262421;
+  text-align: left;
+}
+
+.leaderboard-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-card);
+  color: var(--text-bright);
+  z-index: 1;
+}
+
+.leaderboard-table tr.current-user-row {
+  background: rgba(98, 153, 36, 0.22);
+  color: var(--text-bright);
+  font-weight: 700;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
