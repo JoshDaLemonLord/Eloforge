@@ -1,6 +1,5 @@
 // Lightweight Opening Book for Natural Early-Game Play
 const OpeningBook = (() => {
-  // Maps FEN position key (board + turn + castling) to array of SAN moves
   const BOOK = {
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq": ["e4", "d4", "c4", "Nf3"],
     "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq": ["e5", "c5", "e6", "c6"],
@@ -27,7 +26,7 @@ const OpeningBook = (() => {
 
     const legalMoves = gameInstance.moves({ verbose: true });
     const validCandidates = candidates
-      .map(san => legalMoves.find(m => m.san === san))
+      .map((san) => legalMoves.find((m) => m.san === san))
       .filter(Boolean);
 
     if (validCandidates.length === 0) return null;
