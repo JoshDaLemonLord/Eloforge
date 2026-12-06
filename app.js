@@ -1,0 +1,1242 @@
+// Main Application Controller
+const game = new Chess();
+let currentMode = 'play'; // 'play' or 'practice'
+let userRating = parseInt(localStorage.getItem('chessmate_rating')) || 1000;
+let solvedDrills = JSON.parse(localStorage.getItem('chessmate_solved')) || [];
+let reviewQueue = JSON.parse(localStorage.getItem('chessmate_review')) || [];
+let customBlunderDrills = JSON.parse(localStorage.getItem('chessmate_blunder_drills')) || [];
+
+let activeSession = null;
+let authIsRegisterMode = false;
+
+let selectedSquare = null;
+let lastMove = null;
+let boardFlipped = false;
+let playerColor = 'w';
+let soundEnabled = true;
+
+// History & Inspection State
+let moveRecords = [];
+let viewMoveIndex = -1;
+
+// Smooth Pointer Drag State
+let dragFromSq = null;
+let dragMoved = false;
+const floatingPieceEl = document.getElementById('floating-piece');
+
+// Right-Click Annotation State
+let rightClickStartSq = null;
+let squareHighlights = {};
+let userArrows = [];
+
+// Clock State
+let timeControlSeconds = 0;
+let incrementSeconds = 0;
+let whiteTime = 0;
+let blackTime = 0;
+let clockInterval = null;
+
+// Practice & Vision State
+let activeCategory = 'openings';
+let activeDrillIndex = 0;
+let currentLineStep = 0;
+
+let visionActive = false;
+let visionTimeLeft = 60;
+let visionInterval = null;
+let visionScore = 0;
+let visionStreak = 0;
+let visionCurrentTask = null;
+
+const PIECE_SYMBOLS = {
+  p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚',
+  P: '♙', R: '♖', N: '♘', B: '♗', Q: '♕', K: '♔'
+};
+
+// Chess.com-Style Crisp Wooden Audio Synthesizer
+const AudioFX = (() => {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+  function woodThud(baseFreq, duration = 0.07, gainPeak = 0.28) {
+    if (!soundEnabled) return;
+    if (ctx.state === 'suspended') ctx.resume();
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.35, now + duration);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(baseFreq * 4.5, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(180, now + 0.018);
+
+    clickGain.gain.setValueAtTime(gainPeak * 0.55, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
+
+    clickOsc.connect(clickGain);
+    clickGain.connect(ctx.destination);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.02);
+  }
+
+  return {
+    move: () => woodThud(165, 0.075, 0.28),
+    capture: () => {
+      woodThud(125, 0.09, 0.34);
+      setTimeout(() => woodThud(240, 0.05, 0.18), 18);
+    },
+    check: () => {
+      woodThud(210, 0.08, 0.3);
+      setTimeout(() => woodThud(310, 0.11, 0.25), 55);
+    },
+    success: () => {
+      woodThud(260, 0.09, 0.24);
+      setTimeout(() => woodThud(390, 0.14, 0.26), 90);
+    },
+    error: () => woodThud(105, 0.16, 0.25)
+  };
+})();
+
+// DOM Elements
+const boardEl = document.getElementById('chessboard');
+const arrowSvgEl = document.getElementById('board-arrows');
+const ratingEl = document.getElementById('user-rating');
+const opponentNameEl = document.getElementById('opponent-name');
+const playerLabelEl = document.getElementById('player-label');
+const statusEl = document.getElementById('game-status');
+const moveListEl = document.getElementById('move-list');
+const evalFillEl = document.getElementById('eval-bar-fill');
+const evalScoreEl = document.getElementById('eval-score');
+
+async function init() {
+  activeSession = AuthService.getActiveSession();
+  if (activeSession) {
+    const cloudProfile = await AuthService.fetchCloudProfile(activeSession);
+    if (cloudProfile) applyCloudProfile(cloudProfile);
+  }
+
+  updateAccountUI();
+  ratingEl.textContent = userRating;
+  updateOpponentLabel();
+  updateMasteryUI();
+  updateReviewBadge();
+  setupEventListeners();
+  renderBoard();
+}
+
+function applyCloudProfile(profile) {
+  if (typeof profile.elo === 'number') userRating = profile.elo;
+  const solved = profile.solved_drills || profile.solvedDrills;
+  const review = profile.review_queue || profile.reviewQueue;
+  if (Array.isArray(solved)) solvedDrills = solved;
+  if (Array.isArray(review)) reviewQueue = review;
+
+  localStorage.setItem('chessmate_rating', userRating);
+  localStorage.setItem('chessmate_solved', JSON.stringify(solvedDrills));
+  localStorage.setItem('chessmate_review', JSON.stringify(reviewQueue));
+}
+
+async function persistUserProgress() {
+  localStorage.setItem('chessmate_rating', userRating);
+  localStorage.setItem('chessmate_solved', JSON.stringify(solvedDrills));
+  localStorage.setItem('chessmate_review', JSON.stringify(reviewQueue));
+
+  if (activeSession) {
+    await AuthService.syncProgress(activeSession, {
+      elo: userRating,
+      solvedDrills,
+      reviewQueue
+    });
+  }
+}
+
+function setupEventListeners() {
+  document.getElementById('tab-play').addEventListener('click', () => switchMode('play'));
+  document.getElementById('tab-practice').addEventListener('click', () => switchMode('practice'));
+
+  document.getElementById('btn-sound').addEventListener('click', (e) => {
+    soundEnabled = !soundEnabled;
+    e.target.textContent = soundEnabled ? '🔊' : '🔇';
+  });
+
+  // Account Modal Events
+  document.getElementById('btn-account').addEventListener('click', openAuthModal);
+  document.getElementById('btn-close-modal').addEventListener('click', closeAuthModal);
+  document.getElementById('auth-mode-login').addEventListener('click', () => setAuthMode(false));
+  document.getElementById('auth-mode-register').addEventListener('click', () => setAuthMode(true));
+  document.getElementById('auth-form').addEventListener('submit', handleAuthSubmit);
+  document.getElementById('btn-sync-now').addEventListener('click', async () => {
+    await persistUserProgress();
+    document.getElementById('profile-sync-mode').textContent = `Last synced: ${new Date().toLocaleTimeString()}`;
+  });
+  document.getElementById('btn-sign-out').addEventListener('click', () => {
+    AuthService.signOut();
+    activeSession = null;
+    updateAccountUI();
+    closeAuthModal();
+  });
+
+  document.getElementById('btn-reset').addEventListener('click', startNewGame);
+  document.getElementById('btn-undo').addEventListener('click', undoMove);
+  document.getElementById('btn-flip').addEventListener('click', () => {
+    boardFlipped = !boardFlipped;
+    renderAllArrows();
+    renderBoard();
+  });
+  document.getElementById('btn-hint').addEventListener('click', giveHint);
+  document.getElementById('btn-load-fen').addEventListener('click', loadCustomFen);
+
+  document.getElementById('btn-nav-prev').addEventListener('click', () => stepHistory(-1));
+  document.getElementById('btn-nav-next').addEventListener('click', () => stepHistory(1));
+  document.getElementById('btn-nav-live').addEventListener('click', returnToLivePosition);
+  document.getElementById('btn-practice-blunders').addEventListener('click', () => switchMode('practice', 'review'));
+
+  document.getElementById('btn-retry-lesson').addEventListener('click', () => loadDrill(activeCategory, activeDrillIndex));
+  document.getElementById('btn-solution').addEventListener('click', showSolution);
+  document.getElementById('btn-next-lesson').addEventListener('click', loadNextDrill);
+  document.getElementById('btn-start-vision').addEventListener('click', startVisionDrill);
+  document.getElementById('bot-skill-override').addEventListener('change', updateOpponentLabel);
+
+  document.querySelectorAll('.cat-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
+      e.target.classList.add('active');
+      handlePracticeCategorySelect(e.target.dataset.cat);
+    });
+  });
+
+  window.addEventListener('pointermove', handleGlobalPointerMove);
+  window.addEventListener('pointerup', handleGlobalPointerUp);
+  boardEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key.toLowerCase() === 'h') giveHint();
+    if (e.key.toLowerCase() === 'f') { boardFlipped = !boardFlipped; renderAllArrows(); renderBoard(); }
+    if (e.key.toLowerCase() === 'z') undoMove();
+    if (e.key === 'ArrowLeft') stepHistory(-1);
+    if (e.key === 'ArrowRight') stepHistory(1);
+  });
+}
+
+// --- ACCOUNT MODAL HANDLERS ---
+
+function openAuthModal() {
+  updateAccountUI();
+  document.getElementById('auth-status-msg').textContent = '';
+  document.getElementById('auth-modal').classList.remove('hidden');
+}
+
+function closeAuthModal() {
+  document.getElementById('auth-modal').classList.add('hidden');
+}
+
+function setAuthMode(isRegister) {
+  authIsRegisterMode = isRegister;
+  document.getElementById('auth-mode-login').className = `btn ${!isRegister ? 'primary' : 'secondary'} small-btn`;
+  document.getElementById('auth-mode-register').className = `btn ${isRegister ? 'primary' : 'secondary'} small-btn`;
+  document.getElementById('auth-username-group').classList.toggle('hidden', !isRegister);
+  document.getElementById('btn-auth-submit').textContent = isRegister ? 'Create Account' : 'Sign In';
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const email = document.getElementById('auth-email').value;
+  const password = document.getElementById('auth-password').value;
+  const username = document.getElementById('auth-username').value;
+  const msgEl = document.getElementById('auth-status-msg');
+
+  try {
+    msgEl.textContent = "Connecting...";
+    const res = authIsRegisterMode
+      ? await AuthService.signUp(email, password, username)
+      : await AuthService.signIn(email, password);
+
+    activeSession = res.session;
+    if (!authIsRegisterMode && res.profile) {
+      applyCloudProfile(res.profile);
+    }
+    await persistUserProgress();
+
+    ratingEl.textContent = userRating;
+    updateAccountUI();
+    updateOpponentLabel();
+    updateMasteryUI();
+    updateReviewBadge();
+    msgEl.textContent = "Synced!";
+  } catch (err) {
+    msgEl.textContent = err.message;
+  }
+}
+
+function updateAccountUI() {
+  const labelEl = document.getElementById('account-label');
+  const loggedOutBox = document.getElementById('auth-logged-out');
+  const loggedInBox = document.getElementById('auth-logged-in');
+
+  if (activeSession) {
+    labelEl.textContent = activeSession.username;
+    loggedOutBox.classList.add('hidden');
+    loggedInBox.classList.remove('hidden');
+    document.getElementById('profile-username').textContent = activeSession.username;
+    document.getElementById('profile-email').textContent = activeSession.email;
+    document.getElementById('profile-sync-mode').textContent = AuthService.hasSupabaseConfig()
+      ? "Cloud Backend: Supabase Active"
+      : "Storage Mode: Browser Account Store (Add Supabase keys in auth.js for external cloud DB)";
+  } else {
+    labelEl.textContent = "Sign In";
+    loggedOutBox.classList.remove('hidden');
+    loggedInBox.classList.add('hidden');
+  }
+}
+
+// --- MODE & PRACTICE NAVIGATION ---
+
+function switchMode(mode, targetPracticeCat = null) {
+  currentMode = mode;
+  clearAnnotations();
+  stopClock();
+  stopVisionDrill();
+
+  document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(panel => panel.classList.remove('active'));
+
+  if (mode === 'play') {
+    document.getElementById('tab-play').classList.add('active');
+    document.getElementById('panel-play').classList.add('active');
+    startNewGame();
+  } else {
+    document.getElementById('tab-practice').classList.add('active');
+    document.getElementById('panel-practice').classList.add('active');
+    document.getElementById('top-clock').classList.add('hidden');
+    document.getElementById('bottom-clock').classList.add('hidden');
+    toggleHistoryNavButtons(false);
+    opponentNameEl.textContent = "1800 Elo Coach";
+
+    if (targetPracticeCat) {
+      activeCategory = targetPracticeCat;
+      document.querySelectorAll('.cat-btn').forEach(b => b.classList.toggle('active', b.dataset.cat === targetPracticeCat));
+    }
+    handlePracticeCategorySelect(activeCategory);
+  }
+}
+
+function handlePracticeCategorySelect(cat) {
+  activeCategory = cat;
+  activeDrillIndex = 0;
+  stopVisionDrill();
+  clearAnnotations();
+
+  const isVision = cat === 'vision';
+  document.getElementById('drill-workspace').classList.toggle('hidden', isVision);
+  document.getElementById('vision-workspace').classList.toggle('hidden', !isVision);
+
+  if (isVision) {
+    game.reset();
+    boardFlipped = false;
+    playerLabelEl.textContent = "Board Vision Mode";
+    renderBoard();
+  } else {
+    renderDrillList();
+    loadDrill(cat, 0);
+  }
+}
+
+// --- PLAY MODE SETUP, CLOCKS & FEN ---
+
+function startNewGame() {
+  stopClock();
+  clearAnnotations();
+  game.reset();
+  selectedSquare = null;
+  lastMove = null;
+  moveRecords = [];
+  viewMoveIndex = -1;
+  moveListEl.innerHTML = '';
+  toggleHistoryNavButtons(false);
+  document.getElementById('post-game-card').classList.add('hidden');
+
+  const colorChoice = document.getElementById('play-color').value;
+  playerColor = colorChoice === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : colorChoice;
+  boardFlipped = playerColor === 'b';
+
+  playerLabelEl.textContent = playerColor === 'w' ? "You (White)" : "You (Black)";
+  updateOpponentLabel();
+
+  const banner = document.getElementById('play-coach-banner');
+  banner.className = 'move-analysis-banner neutral';
+  banner.textContent = "Game started! Drag smoothly or click to move; right-click to annotate.";
+
+  const tcVal = document.getElementById('time-control').value;
+  const topClockEl = document.getElementById('top-clock');
+  const botClockEl = document.getElementById('bottom-clock');
+
+  if (tcVal === 'none') {
+    timeControlSeconds = 0;
+    topClockEl.classList.add('hidden');
+    botClockEl.classList.add('hidden');
+  } else {
+    const [base, inc] = tcVal.split('|').map(Number);
+    timeControlSeconds = base;
+    incrementSeconds = inc;
+    whiteTime = base;
+    blackTime = base;
+    topClockEl.classList.remove('hidden');
+    botClockEl.classList.remove('hidden');
+    updateClockDisplay();
+    startClock();
+  }
+
+  renderBoard();
+
+  if (playerColor === 'b') {
+    statusEl.textContent = "Bot is thinking...";
+    setTimeout(makeBotMove, 320);
+  }
+}
+
+function loadCustomFen() {
+  const fenStr = document.getElementById('fen-input').value.trim();
+  if (!fenStr) return;
+  if (!game.load(fenStr)) {
+    alert("Invalid FEN string!");
+    return;
+  }
+  stopClock();
+  clearAnnotations();
+  selectedSquare = null;
+  lastMove = null;
+  moveRecords = [];
+  viewMoveIndex = -1;
+  moveListEl.innerHTML = '';
+  playerColor = game.turn();
+  boardFlipped = playerColor === 'b';
+  playerLabelEl.textContent = playerColor === 'w' ? "You (White)" : "You (Black)";
+  renderBoard();
+}
+
+function startClock() {
+  if (timeControlSeconds <= 0) return;
+  clockInterval = setInterval(() => {
+    if (game.game_over() || viewMoveIndex !== -1) return;
+    if (game.turn() === 'w') {
+      whiteTime--;
+      if (whiteTime <= 0) { whiteTime = 0; handleFlagFall('w'); }
+    } else {
+      blackTime--;
+      if (blackTime <= 0) { blackTime = 0; handleFlagFall('b'); }
+    }
+    updateClockDisplay();
+  }, 1000);
+}
+
+function stopClock() {
+  if (clockInterval) clearInterval(clockInterval);
+}
+
+function handleFlagFall(loserColor) {
+  stopClock();
+  const userWon = loserColor !== playerColor;
+  statusEl.textContent = userWon ? "Bot Flagged! You Win" : "Time Out! Bot Wins";
+  adjustRating(userWon ? 1 : 0);
+  showPostGameSummary(userWon ? "Won on time" : "Lost on time");
+}
+
+function updateClockDisplay() {
+  const fmt = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  const topTime = playerColor === 'w' ? blackTime : whiteTime;
+  const botTime = playerColor === 'w' ? whiteTime : blackTime;
+
+  const topEl = document.getElementById('top-clock');
+  const botEl = document.getElementById('bottom-clock');
+  topEl.textContent = fmt(topTime);
+  botEl.textContent = fmt(botTime);
+
+  const isUserTurn = game.turn() === playerColor;
+  botEl.classList.toggle('active-clock', isUserTurn);
+  topEl.classList.toggle('active-clock', !isUserTurn);
+  botEl.classList.toggle('low-time', botTime <= 20);
+  topEl.classList.toggle('low-time', topTime <= 20);
+}
+
+function getEffectiveBotElo() {
+  const override = document.getElementById('bot-skill-override').value;
+  if (override === 'auto') return userRating;
+  return parseInt(override, 10);
+}
+
+function updateOpponentLabel() {
+  if (currentMode !== 'play') return;
+  const botElo = getEffectiveBotElo();
+  const side = playerColor === 'w' ? 'Black' : 'White';
+  opponentNameEl.textContent = `ChessMate Bot (${botElo} Elo) • ${side}`;
+}
+
+// --- BOARD RENDERING, CLEAR PIECES & SMOOTH DRAG ---
+
+function getDisplayBoard() {
+  if (viewMoveIndex === -1) return game;
+  const temp = new Chess();
+  temp.load(moveRecords[viewMoveIndex].fenAfter);
+  return temp;
+}
+
+function renderBoard() {
+  boardEl.innerHTML = '';
+  const activeGame = getDisplayBoard();
+  const board = activeGame.board();
+  const validMoves = (viewMoveIndex === -1 && selectedSquare)
+    ? activeGame.moves({ square: selectedSquare, verbose: true }).map(m => m.to)
+    : [];
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const row = boardFlipped ? 7 - r : r;
+      const col = boardFlipped ? 7 - c : c;
+      const squareName = String.fromCharCode(97 + col) + (8 - row);
+      const squareEl = document.createElement('div');
+      const isLight = (row + col) % 2 === 0;
+
+      squareEl.className = `square ${isLight ? 'light' : 'dark'}`;
+      squareEl.dataset.square = squareName;
+
+      if (selectedSquare === squareName) squareEl.classList.add('selected');
+      if (lastMove && (lastMove.from === squareName || lastMove.to === squareName)) {
+        squareEl.classList.add('last-move');
+      }
+      if (squareHighlights[squareName] === 'red') squareEl.classList.add('anno-red');
+      if (squareHighlights[squareName] === 'green') squareEl.classList.add('anno-green');
+      if (validMoves.includes(squareName)) squareEl.classList.add('valid-target');
+
+      if (c === 0) {
+        const rankSpan = document.createElement('span');
+        rankSpan.className = 'coord-rank';
+        rankSpan.textContent = 8 - row;
+        squareEl.appendChild(rankSpan);
+      }
+      if (r === 7) {
+        const fileSpan = document.createElement('span');
+        fileSpan.className = 'coord-file';
+        fileSpan.textContent = String.fromCharCode(97 + col);
+        squareEl.appendChild(fileSpan);
+      }
+
+      const piece = board[row][col];
+      if (piece) {
+        const isWhitePiece = piece.color === 'w';
+        const symbolKey = isWhitePiece ? piece.type.toUpperCase() : piece.type.toLowerCase();
+        const pieceSpan = document.createElement('span');
+        pieceSpan.className = `piece-glyph ${isWhitePiece ? 'piece-white' : 'piece-black'}`;
+        pieceSpan.textContent = PIECE_SYMBOLS[symbolKey];
+
+        pieceSpan.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 || visionActive || viewMoveIndex !== -1) return;
+          const activePlayerColor = currentMode === 'practice' ? getActiveDrill().color : playerColor;
+          if (game.turn() !== activePlayerColor || piece.color !== activePlayerColor) return;
+
+          e.preventDefault();
+          dragFromSq = squareName;
+          dragMoved = false;
+          selectedSquare = squareName;
+          floatingPieceEl.className = `floating-piece ${isWhitePiece ? 'piece-white' : 'piece-black'}`;
+          floatingPieceEl.textContent = PIECE_SYMBOLS[symbolKey];
+          floatingPieceEl.style.left = `${e.clientX}px`;
+          floatingPieceEl.style.top = `${e.clientY}px`;
+          pieceSpan.classList.add('dragging-source');
+        });
+
+        squareEl.appendChild(pieceSpan);
+      }
+
+      squareEl.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) {
+          e.preventDefault();
+          rightClickStartSq = squareName;
+        }
+      });
+
+      squareEl.addEventListener('pointerup', (e) => {
+        if (e.button === 2 && rightClickStartSq) {
+          e.preventDefault();
+          if (rightClickStartSq === squareName) {
+            const curr = squareHighlights[squareName];
+            if (!curr) squareHighlights[squareName] = 'red';
+            else if (curr === 'red') squareHighlights[squareName] = 'green';
+            else delete squareHighlights[squareName];
+            renderBoard();
+          } else {
+            const existingIdx = userArrows.findIndex(a => a.from === rightClickStartSq && a.to === squareName);
+            if (existingIdx >= 0) userArrows.splice(existingIdx, 1);
+            else userArrows.push({ from: rightClickStartSq, to: squareName });
+            renderAllArrows();
+          }
+          rightClickStartSq = null;
+        }
+      });
+
+      squareEl.addEventListener('click', () => {
+        if (dragMoved) { dragMoved = false; return; }
+        handleSquareClick(squareName);
+      });
+
+      boardEl.appendChild(squareEl);
+    }
+  }
+  updateStatus();
+  updateEvalBar(activeGame);
+  updateCapturedPieces(activeGame);
+}
+
+function handleGlobalPointerMove(e) {
+  if (!dragFromSq) return;
+  dragMoved = true;
+  floatingPieceEl.style.left = `${e.clientX}px`;
+  floatingPieceEl.style.top = `${e.clientY}px`;
+}
+
+function handleGlobalPointerUp(e) {
+  if (!dragFromSq) return;
+  const fromSq = dragFromSq;
+  dragFromSq = null;
+  floatingPieceEl.classList.add('hidden');
+
+  const targetEl = document.elementFromPoint(e.clientX, e.clientY);
+  const sqEl = targetEl ? targetEl.closest('.square') : null;
+  const toSq = sqEl ? sqEl.dataset.square : null;
+
+  if (toSq && toSq !== fromSq) {
+    selectedSquare = fromSq;
+    handleSquareClick(toSq);
+  } else {
+    renderBoard();
+  }
+}
+
+function handleSquareClick(square) {
+  if (visionActive) {
+    evaluateVisionClick(square);
+    return;
+  }
+
+  if (viewMoveIndex !== -1) {
+    returnToLivePosition();
+    return;
+  }
+
+  if (game.game_over()) return;
+  const activePlayerColor = currentMode === 'practice' ? getActiveDrill().color : playerColor;
+  if (game.turn() !== activePlayerColor) return;
+
+  if (selectedSquare) {
+    const fenBefore = game.fen();
+    const evalBefore = ChessEngine.evaluateBoard(game);
+    const move = game.move({ from: selectedSquare, to: square, promotion: 'q' });
+
+    if (move) {
+      clearAnnotations();
+      selectedSquare = null;
+      lastMove = move;
+      playMoveSound(move);
+
+      if (timeControlSeconds > 0 && currentMode === 'play') {
+        if (activePlayerColor === 'w') whiteTime += incrementSeconds;
+        else blackTime += incrementSeconds;
+        updateClockDisplay();
+      }
+
+      renderBoard();
+
+      if (currentMode === 'play') {
+        const evalAfter = ChessEngine.evaluateBoard(game);
+        const analysis = ChessEngine.classifyMove(evalBefore, evalAfter, activePlayerColor);
+        updatePlayBanner(analysis);
+
+        moveRecords.push({ move, analysis, fenAfter: game.fen() });
+        renderMoveHistory();
+
+        if (analysis.css === 'blunder') {
+          saveBlunderDrill(fenBefore, move.san, activePlayerColor);
+        }
+
+        if (!game.game_over()) {
+          statusEl.textContent = "Bot is thinking...";
+          setTimeout(makeBotMove, 260);
+        } else {
+          handleGameEnd();
+        }
+      } else {
+        evaluateDrillMove(move);
+      }
+      return;
+    }
+  }
+
+  const piece = game.get(square);
+  selectedSquare = (piece && piece.color === activePlayerColor) ? square : null;
+  renderBoard();
+}
+
+function playMoveSound(move) {
+  if (game.in_check()) AudioFX.check();
+  else if (move.captured) AudioFX.capture();
+  else AudioFX.move();
+}
+
+// --- SVG ARROWS & ANNOTATIONS ---
+function drawSingleArrow(svg, fromSq, toSq, color) {
+  const getCoords = (sq) => {
+    const file = sq.charCodeAt(0) - 97;
+    const rank = 8 - parseInt(sq[1]);
+    const c = boardFlipped ? 7 - file : file;
+    const r = boardFlipped ? 7 - rank : rank;
+    return { x: c * 100 + 50, y: r * 100 + 50 };
+  };
+  const p1 = getCoords(fromSq);
+  const p2 = getCoords(toSq);
+  const markerId = `arrow-${color.replace(/[^a-z0-9]/gi, '')}`;
+
+  svg.innerHTML += `
+    <defs>
+      <marker id="${markerId}" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+        <polygon points="0 0, 4 2, 0 4" fill="${color}" />
+      </marker>
+    </defs>
+    <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" 
+          stroke="${color}" stroke-width="15" stroke-linecap="round" marker-end="url(#${markerId})" />
+  `;
+}
+
+function renderAllArrows(tempHintArrow = null) {
+  arrowSvgEl.innerHTML = '';
+  userArrows.forEach(a => drawSingleArrow(arrowSvgEl, a.from, a.to, 'rgba(59, 130, 246, 0.85)'));
+  if (tempHintArrow) {
+    drawSingleArrow(arrowSvgEl, tempHintArrow.from, tempHintArrow.to, tempHintArrow.color);
+  }
+}
+
+function clearAnnotations() {
+  squareHighlights = {};
+  userArrows = [];
+  arrowSvgEl.innerHTML = '';
+}
+
+// --- BOT MOVE, UNDO, POST-GAME REVIEW & ELO DELTA ---
+
+function makeBotMove() {
+  if (viewMoveIndex !== -1) returnToLivePosition();
+  const botElo = getEffectiveBotElo();
+  const profile = ChessEngine.getEloProfile(botElo);
+  const bookMove = profile.useBook ? OpeningBook.lookupMove(game) : null;
+  const chosenMove = bookMove || ChessEngine.findMoveForElo(game, botElo);
+  if (!chosenMove) return;
+
+  const executed = game.move(chosenMove);
+  lastMove = executed;
+  playMoveSound(executed);
+
+  if (timeControlSeconds > 0) {
+    if (executed.color === 'w') whiteTime += incrementSeconds;
+    else blackTime += incrementSeconds;
+    updateClockDisplay();
+  }
+
+  renderBoard();
+  moveRecords.push({ move: executed, analysis: null, fenAfter: game.fen() });
+  renderMoveHistory();
+
+  if (game.game_over()) handleGameEnd();
+}
+
+function undoMove() {
+  if (currentMode !== 'play' || moveRecords.length < 2) return;
+  game.undo();
+  game.undo();
+  moveRecords.splice(-2, 2);
+  viewMoveIndex = -1;
+  selectedSquare = null;
+  lastMove = moveRecords.length ? moveRecords[moveRecords.length - 1].move : null;
+  clearAnnotations();
+  renderMoveHistory();
+  renderBoard();
+}
+
+function stepHistory(delta) {
+  if (moveRecords.length === 0) return;
+  if (viewMoveIndex === -1) {
+    viewMoveIndex = delta < 0 ? moveRecords.length - 2 : -1;
+  } else {
+    viewMoveIndex += delta;
+    if (viewMoveIndex >= moveRecords.length - 1) viewMoveIndex = -1;
+    else if (viewMoveIndex < 0) viewMoveIndex = 0;
+  }
+  toggleHistoryNavButtons(viewMoveIndex !== -1);
+  renderMoveHistory();
+  renderBoard();
+}
+
+function returnToLivePosition() {
+  viewMoveIndex = -1;
+  toggleHistoryNavButtons(false);
+  renderMoveHistory();
+  renderBoard();
+}
+
+function toggleHistoryNavButtons(show) {
+  ['btn-nav-prev', 'btn-nav-next', 'btn-nav-live'].forEach(id => {
+    document.getElementById(id).classList.toggle('hidden', !show);
+  });
+}
+
+function renderMoveHistory() {
+  moveListEl.innerHTML = '';
+  for (let i = 0; i < moveRecords.length; i += 2) {
+    const moveNum = Math.floor(i / 2) + 1;
+    const row = document.createElement('div');
+    row.innerHTML = `<strong>${moveNum}.</strong> `;
+
+    [i, i + 1].forEach(idx => {
+      if (!moveRecords[idx]) return;
+      const rec = moveRecords[idx];
+      const span = document.createElement('span');
+      span.className = `move-token ${viewMoveIndex === idx ? 'active-move' : ''}`;
+      span.textContent = rec.move.san;
+      span.addEventListener('click', () => {
+        viewMoveIndex = idx === moveRecords.length - 1 ? -1 : idx;
+        toggleHistoryNavButtons(viewMoveIndex !== -1);
+        renderMoveHistory();
+        renderBoard();
+      });
+      row.appendChild(span);
+
+      if (rec.analysis && rec.analysis.css !== 'neutral') {
+        const badge = document.createElement('span');
+        badge.className = `tag-badge tag-${rec.analysis.css}`;
+        badge.textContent = rec.analysis.label.split(' ')[0];
+        row.appendChild(document.createTextNode(' '));
+        row.appendChild(badge);
+      }
+      row.appendChild(document.createTextNode('   '));
+    });
+
+    moveListEl.appendChild(row);
+  }
+  moveListEl.scrollTop = moveListEl.scrollHeight;
+}
+
+function saveBlunderDrill(fenBefore, blunderSan, color) {
+  const temp = new Chess(fenBefore);
+  const best = ChessEngine.findMoveForElo(temp, 1700);
+  if (!best) return;
+
+  const id = `blunder_${Date.now()}`;
+  const drill = {
+    id,
+    title: `Game Blunder: Avoid ${blunderSan}`,
+    elo: `${userRating} Elo`,
+    color,
+    fen: fenBefore,
+    line: [best.san],
+    desc: `In your recent game, ${blunderSan} was a blunder. Find the stronger move here!`,
+    hint: `Look for a stronger move with your ${best.piece.toUpperCase()}.`,
+    refutations: { [blunderSan]: `${blunderSan} is the exact blunder you played in the game!` },
+    explanation: `Playing ${best.san} keeps your position strong and avoids the blunder.`
+  };
+
+  customBlunderDrills.unshift(drill);
+  customBlunderDrills = customBlunderDrills.slice(0, 10);
+  localStorage.setItem('chessmate_blunder_drills', JSON.stringify(customBlunderDrills));
+  addToReviewQueue(id);
+  document.getElementById('btn-practice-blunders').classList.remove('hidden');
+}
+
+function handleGameEnd() {
+  stopClock();
+  AudioFX.success();
+  if (game.in_checkmate()) {
+    const userWon = game.turn() !== playerColor;
+    const delta = adjustRating(userWon ? 1 : 0);
+    const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+    statusEl.textContent = userWon
+      ? `Checkmate! You Win (${sign} Elo)`
+      : `Checkmate! Bot Wins (${sign} Elo)`;
+    showPostGameSummary(userWon ? `Checkmate victory (${sign} Elo)` : `Checkmate defeat (${sign} Elo)`);
+  } else {
+    const delta = adjustRating(0.5);
+    const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+    statusEl.textContent = `Draw (${sign} Elo)`;
+    showPostGameSummary(`Draw (${sign} Elo)`);
+  }
+}
+
+function showPostGameSummary(resultText) {
+  const userMoves = moveRecords.filter(r => r.analysis);
+  const blunders = userMoves.filter(r => r.analysis.css === 'blunder').length;
+  const inaccuracies = userMoves.filter(r => r.analysis.css === 'inaccuracy').length;
+  const greats = userMoves.filter(r => r.analysis.css === 'great').length;
+
+  const total = Math.max(1, userMoves.length);
+  const penalty = (blunders * 14 + inaccuracies * 6) / total;
+  const accuracy = Math.max(25, Math.min(99, Math.round(94 - penalty + greats * 2)));
+
+  document.getElementById('post-game-card').classList.remove('hidden');
+  document.getElementById('game-accuracy-badge').textContent = `Accuracy: ${accuracy}%`;
+  document.getElementById('game-summary-stats').textContent =
+    `${resultText} • ${greats} Great • ${inaccuracies} Inaccuracies • ${blunders} Blunders`;
+}
+
+function adjustRating(scoreResult) {
+  const botElo = getEffectiveBotElo();
+  const delta = ChessEngine.calculateEloChange(userRating, botElo, scoreResult);
+  userRating = Math.max(400, userRating + delta);
+  persistUserProgress();
+  ratingEl.textContent = userRating;
+  updateOpponentLabel();
+  return delta;
+}
+
+function updatePlayBanner(analysis) {
+  const banner = document.getElementById('play-coach-banner');
+  banner.className = `move-analysis-banner ${analysis.css}`;
+  banner.innerHTML = `<strong>${analysis.label}:</strong> ${analysis.msg}`;
+}
+
+// --- CAPTURED PIECES & EVAL BAR ---
+
+function updateCapturedPieces(activeGame) {
+  const initial = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+  const current = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+
+  activeGame.board().forEach(row => row.forEach(p => {
+    if (p && p.type !== 'k') current[p.color][p.type]++;
+  }));
+
+  const getCapturedString = (lostColor) => {
+    let str = '';
+    ['q', 'r', 'b', 'n', 'p'].forEach(type => {
+      const diff = Math.max(0, initial[type] - current[lostColor][type]);
+      const sym = lostColor === 'w' ? PIECE_SYMBOLS[type.toUpperCase()] : PIECE_SYMBOLS[type];
+      str += sym.repeat(diff);
+    });
+    return str;
+  };
+
+  const botColor = playerColor === 'w' ? 'b' : 'w';
+  document.getElementById('bottom-captured').textContent = getCapturedString(botColor);
+  document.getElementById('top-captured').textContent = getCapturedString(playerColor);
+}
+
+function updateEvalBar(activeGame) {
+  if (activeGame.in_checkmate()) {
+    const whiteWon = activeGame.turn() === 'b';
+    evalFillEl.style.height = whiteWon ? '100%' : '0%';
+    evalScoreEl.textContent = whiteWon ? 'M' : '-M';
+    return;
+  }
+  const raw = ChessEngine.evaluateBoard(activeGame) / 100;
+  const clamped = Math.max(-10, Math.min(10, raw));
+  evalFillEl.style.height = `${50 + clamped * 5}%`;
+  evalScoreEl.textContent = (raw > 0 ? '+' : '') + raw.toFixed(1);
+}
+
+// --- 1800 ELO ACADEMY, REVIEW QUEUE & 60s VISION DRILL ---
+
+function getDrillsForCategory(cat) {
+  if (cat === 'review') {
+    const all = [...Object.values(DRILL_CURRICULUM).flat(), ...customBlunderDrills];
+    return all.filter(d => reviewQueue.includes(d.id));
+  }
+  return DRILL_CURRICULUM[cat] || [];
+}
+
+function getActiveDrill() {
+  const list = getDrillsForCategory(activeCategory);
+  return list[activeDrillIndex] || DRILL_CURRICULUM.openings[0];
+}
+
+function renderDrillList() {
+  const listEl = document.getElementById('drill-list');
+  listEl.innerHTML = '';
+  const drills = getDrillsForCategory(activeCategory);
+
+  if (drills.length === 0 && activeCategory === 'review') {
+    listEl.innerHTML = `<div class="feedback neutral">🎉 Review queue empty! Any blunders or missed drills will appear here.</div>`;
+    return;
+  }
+
+  drills.forEach((drill, idx) => {
+    const btn = document.createElement('button');
+    btn.className = `lesson-btn ${idx === activeDrillIndex ? 'active' : ''}`;
+    const isSolved = solvedDrills.includes(drill.id);
+    btn.innerHTML = `
+      <span>${idx + 1}. ${drill.title}</span>
+      <span class="check-icon">${isSolved ? '✔' : drill.elo.split(' ')[0]}</span>
+    `;
+    btn.addEventListener('click', () => {
+      activeDrillIndex = idx;
+      renderDrillList();
+      loadDrill(activeCategory, idx);
+    });
+    listEl.appendChild(btn);
+  });
+}
+
+function loadDrill(category, index) {
+  activeCategory = category;
+  activeDrillIndex = index;
+  currentLineStep = 0;
+  clearAnnotations();
+
+  const drills = getDrillsForCategory(category);
+  if (drills.length === 0) return;
+
+  const drill = drills[index];
+  game.load(drill.fen);
+  selectedSquare = null;
+  lastMove = null;
+  boardFlipped = drill.color === 'b';
+
+  playerLabelEl.textContent = drill.color === 'w' ? "You (White)" : "You (Black)";
+  document.getElementById('drill-elo-tag').textContent = `Target: ${drill.elo}`;
+  document.getElementById('lesson-title').textContent = drill.title;
+  document.getElementById('lesson-desc').textContent = drill.desc;
+  updateStepTag();
+
+  const feedbackEl = document.getElementById('coach-feedback');
+  feedbackEl.className = 'feedback neutral';
+  feedbackEl.textContent = "Find the best continuation on the board.";
+
+  renderBoard();
+}
+
+function updateStepTag() {
+  const drill = getActiveDrill();
+  const totalUserMoves = Math.ceil(drill.line.length / 2);
+  const currentUserMove = Math.floor(currentLineStep / 2) + 1;
+  document.getElementById('drill-step-tag').textContent = `Step ${Math.min(currentUserMove, totalUserMoves)} of ${totalUserMoves}`;
+}
+
+function evaluateDrillMove(move) {
+  const drill = getActiveDrill();
+  const expectedSan = drill.line[currentLineStep];
+  const feedbackEl = document.getElementById('coach-feedback');
+
+  if (move.san === expectedSan || game.in_checkmate()) {
+    currentLineStep++;
+
+    if (currentLineStep < drill.line.length && !game.game_over()) {
+      feedbackEl.className = 'feedback neutral';
+      feedbackEl.textContent = `Strong move (${move.san})! Coach is responding...`;
+
+      setTimeout(() => {
+        const replySan = drill.line[currentLineStep];
+        const replyMove = game.move(replySan);
+        if (replyMove) {
+          lastMove = replyMove;
+          playMoveSound(replyMove);
+        }
+        currentLineStep++;
+        updateStepTag();
+        renderBoard();
+
+        if (currentLineStep >= drill.line.length) completeDrill(drill);
+        else feedbackEl.textContent = `Coach played ${replySan}. Find your follow-up!`;
+      }, 550);
+    } else {
+      completeDrill(drill);
+    }
+  } else {
+    AudioFX.error();
+    addToReviewQueue(drill.id);
+
+    const specificRefutation = drill.refutations && drill.refutations[move.san];
+    feedbackEl.className = 'feedback error';
+    feedbackEl.innerHTML = specificRefutation
+      ? `<strong>Why ${move.san} fails:</strong> ${specificRefutation}`
+      : `<strong>Inaccuracy (${move.san}):</strong> That misses the key continuation. Try again!`;
+
+    setTimeout(() => {
+      game.undo();
+      lastMove = null;
+      renderBoard();
+    }, 1450);
+  }
+}
+
+function completeDrill(drill) {
+  AudioFX.success();
+  const feedbackEl = document.getElementById('coach-feedback');
+  feedbackEl.className = 'feedback success';
+  feedbackEl.innerHTML = `<strong>Mastered!</strong> ${drill.explanation}`;
+  statusEl.textContent = "Drill Complete!";
+
+  if (!solvedDrills.includes(drill.id)) {
+    solvedDrills.push(drill.id);
+  }
+  reviewQueue = reviewQueue.filter(id => id !== drill.id);
+  persistUserProgress();
+  updateMasteryUI();
+  updateReviewBadge();
+  renderDrillList();
+}
+
+function addToReviewQueue(drillId) {
+  if (!reviewQueue.includes(drillId)) {
+    reviewQueue.push(drillId);
+    persistUserProgress();
+    updateReviewBadge();
+  }
+}
+
+function updateReviewBadge() {
+  const badge = document.getElementById('review-badge');
+  badge.textContent = `Review Due: ${reviewQueue.length}`;
+  badge.classList.toggle('hidden', reviewQueue.length === 0);
+}
+
+function showSolution() {
+  const drill = getActiveDrill();
+  addToReviewQueue(drill.id);
+  const feedbackEl = document.getElementById('coach-feedback');
+  feedbackEl.className = 'feedback neutral';
+  feedbackEl.innerHTML = `<strong>Mainline:</strong> ${drill.line.join(' ')}<br><em>${drill.explanation}</em>`;
+
+  const nextSan = drill.line[currentLineStep];
+  const match = game.moves({ verbose: true }).find(m => m.san === nextSan);
+  if (match) renderAllArrows({ from: match.from, to: match.to, color: 'rgba(98, 153, 36, 0.88)' });
+}
+
+function giveHint() {
+  if (currentMode === 'practice' && activeCategory !== 'vision') {
+    const drill = getActiveDrill();
+    const feedbackEl = document.getElementById('coach-feedback');
+    feedbackEl.className = 'feedback neutral';
+    feedbackEl.textContent = `💡 Hint: ${drill.hint}`;
+
+    const nextSan = drill.line[currentLineStep];
+    const match = game.moves({ verbose: true }).find(m => m.san === nextSan);
+    if (match) renderAllArrows({ from: match.from, to: match.to, color: 'rgba(229, 169, 59, 0.88)' });
+  } else if (currentMode === 'play' && game.turn() === playerColor && !game.game_over()) {
+    const best = OpeningBook.lookupMove(game) || ChessEngine.findMoveForElo(game, 1750);
+    if (best) {
+      renderAllArrows({ from: best.from, to: best.to, color: 'rgba(229, 169, 59, 0.88)' });
+      updatePlayBanner({
+        label: "💡 Engine Hint",
+        css: "great",
+        msg: `Consider playing <strong>${best.san}</strong>.`
+      });
+    }
+  }
+}
+
+function loadNextDrill() {
+  const drills = getDrillsForCategory(activeCategory);
+  if (drills.length === 0) return;
+  const nextIndex = (activeDrillIndex + 1) % drills.length;
+  activeDrillIndex = nextIndex;
+  renderDrillList();
+  loadDrill(activeCategory, nextIndex);
+}
+
+function updateMasteryUI() {
+  const totalDrills = Object.values(DRILL_CURRICULUM).reduce((sum, arr) => sum + arr.length, 0);
+  const count = solvedDrills.filter(id => !id.startsWith('blunder_')).length;
+  document.getElementById('mastery-count').textContent = `${count} / ${totalDrills} Solved`;
+  document.getElementById('mastery-fill').style.width = `${(count / totalDrills) * 100}%`;
+}
+
+// --- 60-SECOND BOARD VISION DRILL ---
+
+function startVisionDrill() {
+  stopVisionDrill();
+  visionActive = true;
+  visionTimeLeft = 60;
+  visionScore = 0;
+  visionStreak = 0;
+  document.getElementById('vision-timer').textContent = "60s";
+  document.getElementById('vision-score').textContent = "Score: 0 | Streak: 0";
+  nextVisionTask();
+
+  visionInterval = setInterval(() => {
+    visionTimeLeft--;
+    document.getElementById('vision-timer').textContent = `${visionTimeLeft}s`;
+    if (visionTimeLeft <= 0) {
+      stopVisionDrill();
+      document.getElementById('vision-prompt').textContent = `Time's Up! Final Score: ${visionScore}`;
+      document.getElementById('vision-feedback').className = 'feedback success';
+      document.getElementById('vision-feedback').textContent = `Great session! Best streak: ${visionStreak}.`;
+    }
+  }, 1000);
+}
+
+function stopVisionDrill() {
+  visionActive = false;
+  if (visionInterval) clearInterval(visionInterval);
+}
+
+function isSquareLight(sq) {
+  const file = sq.charCodeAt(0) - 97;
+  const rank = parseInt(sq[1]) - 1;
+  return (file + rank) % 2 === 1;
+}
+
+function nextVisionTask() {
+  const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const sq = files[Math.floor(Math.random() * 8)] + (Math.floor(Math.random() * 8) + 1);
+  const modeType = Math.random() < 0.7 ? 'find_square' : 'color_check';
+  const expectedLight = isSquareLight(sq);
+
+  visionCurrentTask = { sq, modeType, expectedLight };
+  if (modeType === 'find_square') {
+    document.getElementById('vision-prompt').textContent = `Click square: ${sq}`;
+  } else {
+    document.getElementById('vision-prompt').textContent = `Is ${sq} LIGHT or DARK? Click it!`;
+  }
+}
+
+function evaluateVisionClick(sq) {
+  if (!visionActive || !visionCurrentTask) return;
+  const fb = document.getElementById('vision-feedback');
+  const correct = visionCurrentTask.modeType === 'find_square'
+    ? sq === visionCurrentTask.sq
+    : isSquareLight(sq) === visionCurrentTask.expectedLight;
+
+  if (correct) {
+    AudioFX.move();
+    visionScore++;
+    visionStreak++;
+    fb.className = 'feedback success';
+    fb.textContent = `✓ Spot on (${sq})!`;
+  } else {
+    AudioFX.error();
+    visionStreak = 0;
+    fb.className = 'feedback error';
+    fb.textContent = `✗ You clicked ${sq}, target was ${visionCurrentTask.sq}.`;
+  }
+
+  document.getElementById('vision-score').textContent = `Score: ${visionScore} | Streak: ${visionStreak}`;
+  nextVisionTask();
+}
+
+function updateStatus() {
+  if (viewMoveIndex !== -1) {
+    statusEl.textContent = `Inspecting Move ${viewMoveIndex + 1}`;
+    return;
+  }
+  if (game.game_over()) return;
+  statusEl.textContent = game.turn() === 'w' ? "White to Move" : "Black to Move";
+}
+
+init();
