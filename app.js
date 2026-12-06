@@ -177,6 +177,8 @@ async function persistUserProgress() {
 function setupEventListeners() {
   document.getElementById('tab-play').addEventListener('click', () => switchMode('play'));
   document.getElementById('tab-practice').addEventListener('click', () => switchMode('practice'));
+  document.getElementById('tab-leaderboard').addEventListener('click', () => switchMode('leaderboard'));
+  document.getElementById('btn-refresh-leaderboard').addEventListener('click', renderLeaderboard);
 
   document.getElementById('btn-sound').addEventListener('click', (e) => {
     soundEnabled = !soundEnabled;
@@ -289,6 +291,7 @@ async function handleAuthSubmit(e) {
     updateOpponentLabel();
     updateMasteryUI();
     updateReviewBadge();
+    if (currentMode === 'leaderboard') renderLeaderboard();
     msgEl.textContent = "Synced!";
   } catch (err) {
     msgEl.textContent = err.message;
@@ -329,7 +332,7 @@ function switchMode(mode, targetPracticeCat = null) {
     document.getElementById('tab-play').classList.add('active');
     document.getElementById('panel-play').classList.add('active');
     startNewGame();
-  } else {
+  } else if (mode === 'practice') {
     document.getElementById('tab-practice').classList.add('active');
     document.getElementById('panel-practice').classList.add('active');
     document.getElementById('top-clock').classList.add('hidden');
@@ -342,7 +345,56 @@ function switchMode(mode, targetPracticeCat = null) {
       document.querySelectorAll('.cat-btn').forEach((b) => b.classList.toggle('active', b.dataset.cat === targetPracticeCat));
     }
     handlePracticeCategorySelect(activeCategory);
+  } else if (mode === 'leaderboard') {
+    document.getElementById('tab-leaderboard').classList.add('active');
+    document.getElementById('panel-leaderboard').classList.add('active');
+    document.getElementById('top-clock').classList.add('hidden');
+    document.getElementById('bottom-clock').classList.add('hidden');
+    toggleHistoryNavButtons(false);
+    renderLeaderboard();
   }
+}
+
+async function renderLeaderboard() {
+  const tbody = document.getElementById('leaderboard-body');
+  if (!tbody) return;
+
+  let entries = [];
+  try {
+    entries = await AuthService.fetchTopLeaderboard(activeSession, 100);
+  } catch {
+    entries = [];
+  }
+
+  const fragment = document.createDocumentFragment();
+  for (let i = 0; i < 100; i++) {
+    const rank = i + 1;
+    const item = entries[i] || {};
+    const usernameText = item.username ? String(item.username) : "";
+    const eloText = (item.elo === 0 || typeof item.elo === "number") ? String(item.elo) : "";
+
+    const tr = document.createElement('tr');
+    if (activeSession && item.id && (item.id === activeSession.userId || item.id === activeSession.email)) {
+      tr.classList.add('current-user-row');
+    }
+
+    const tdRank = document.createElement('td');
+    tdRank.textContent = String(rank);
+
+    const tdUser = document.createElement('td');
+    tdUser.textContent = usernameText;
+
+    const tdElo = document.createElement('td');
+    tdElo.textContent = eloText;
+
+    tr.appendChild(tdRank);
+    tr.appendChild(tdUser);
+    tr.appendChild(tdElo);
+    fragment.appendChild(tr);
+  }
+
+  tbody.innerHTML = '';
+  tbody.appendChild(fragment);
 }
 
 function handlePracticeCategorySelect(cat) {
