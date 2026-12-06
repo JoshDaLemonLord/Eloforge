@@ -2,7 +2,6 @@
 const ChessEngine = (() => {
   const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
 
-  // Piece-Square Tables from White's perspective (Row 0 = Rank 8, Row 7 = Rank 1)
   const PST = {
     p: [
       [ 0,  0,  0,  0,  0,  0,  0,  0],
@@ -76,7 +75,6 @@ const ChessEngine = (() => {
     ]
   };
 
-  // Realistic Elo profile: depth, blunder rate, and top-move noise
   function getEloProfile(elo) {
     const clamped = Math.max(400, Math.min(2000, elo));
     if (clamped < 750) {
@@ -158,7 +156,7 @@ const ChessEngine = (() => {
     const moves = getOrderedMoves(gameInstance);
     if (isMaximizingWhite) {
       let maxEval = -Infinity;
-      for (let move of moves) {
+      for (const move of moves) {
         gameInstance.move(move);
         const ev = minimax(gameInstance, depth - 1, alpha, beta, false);
         gameInstance.undo();
@@ -169,7 +167,7 @@ const ChessEngine = (() => {
       return maxEval;
     } else {
       let minEval = Infinity;
-      for (let move of moves) {
+      for (const move of moves) {
         gameInstance.move(move);
         const ev = minimax(gameInstance, depth - 1, alpha, beta, true);
         gameInstance.undo();
@@ -186,35 +184,30 @@ const ChessEngine = (() => {
     const moves = getOrderedMoves(gameInstance);
     if (moves.length === 0) return null;
 
-    // Score all candidate moves at the profile's search depth
     const isWhite = gameInstance.turn() === 'w';
     const scored = [];
 
-    for (let move of moves) {
+    for (const move of moves) {
       gameInstance.move(move);
-      const rawEval = minimax(gameInstance, profile.depth - 1, -Infinity, Infinity, !isWhite);
+      const rawEval = minimax(gameInstance, Math.max(0, profile.depth - 1), -Infinity, Infinity, !isWhite);
       gameInstance.undo();
-      // Normalize so higher = better for the moving side
       const sideScore = isWhite ? rawEval : -rawEval;
       scored.push({ move, sideScore });
     }
 
     scored.sort((a, b) => b.sideScore - a.sideScore);
 
-    // Occasional realistic human blunder/inaccuracy at lower Elos
     if (Math.random() < profile.blunderChance && scored.length > 2) {
       const pool = scored.slice(1, Math.min(scored.length, 6));
       return pool[Math.floor(Math.random() * pool.length)].move;
     }
 
-    // Blend among moves within noiseCp of the best move for natural variety
     const bestScore = scored[0].sideScore;
-    const nearBest = scored.filter(item => (bestScore - item.sideScore) <= profile.noiseCp);
+    const nearBest = scored.filter((item) => (bestScore - item.sideScore) <= profile.noiseCp);
     return nearBest[Math.floor(Math.random() * nearBest.length)].move;
   }
 
   function calculateEloChange(playerElo, botElo, scoreResult) {
-    // scoreResult: 1 = win, 0.5 = draw, 0 = loss
     const expected = 1 / (1 + Math.pow(10, (botElo - playerElo) / 400));
     const kFactor = playerElo < 1400 ? 32 : 24;
     return Math.round(kFactor * (scoreResult - expected));
@@ -223,13 +216,25 @@ const ChessEngine = (() => {
   function classifyMove(evalBefore, evalAfter, playerColor) {
     const diff = playerColor === 'w' ? (evalAfter - evalBefore) : (evalBefore - evalAfter);
     if (diff <= -220) {
-      return { label: "?? Blunder", css: "blunder", msg: `Blunder (${(diff / 100).toFixed(1)}). You dropped material or missed a threat.` };
+      return {
+        label: "?? Blunder",
+        css: "blunder",
+        msg: `Blunder (${(diff / 100).toFixed(1)}). You dropped material or missed a threat.`
+      };
     }
     if (diff <= -100) {
-      return { label: "?! Inaccuracy", css: "inaccuracy", msg: `Inaccuracy (${(diff / 100).toFixed(1)}). A stronger move was available.` };
+      return {
+        label: "?! Inaccuracy",
+        css: "inaccuracy",
+        msg: `Inaccuracy (${(diff / 100).toFixed(1)}). A stronger move was available.`
+      };
     }
     if (diff >= 80) {
-      return { label: "!! Great Move", css: "great", msg: `Great move! (+${(diff / 100).toFixed(1)}) You improved your position.` };
+      return {
+        label: "!! Great Move",
+        css: "great",
+        msg: `Great move! (+${(diff / 100).toFixed(1)}) You improved your position.`
+      };
     }
     return { label: "✓ Solid", css: "neutral", msg: "Solid move." };
   }
