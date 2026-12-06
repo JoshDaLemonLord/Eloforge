@@ -355,6 +355,19 @@ function switchMode(mode, targetPracticeCat = null) {
   }
 }
 
+function updatePodium(entries) {
+  [1, 2, 3].forEach((rankNum) => {
+    const item = entries[rankNum - 1] || {};
+    const nameText = item.username ? String(item.username) : "";
+    const eloText = (item.elo === 0 || typeof item.elo === "number") ? `${item.elo} Elo` : "";
+
+    const nameEl = document.getElementById(`podium-${rankNum}-name`);
+    const eloEl = document.getElementById(`podium-${rankNum}-elo`);
+    if (nameEl) nameEl.textContent = nameText;
+    if (eloEl) eloEl.textContent = eloText;
+  });
+}
+
 async function renderLeaderboard() {
   const tbody = document.getElementById('leaderboard-body');
   if (!tbody) return;
@@ -365,6 +378,8 @@ async function renderLeaderboard() {
   } catch {
     entries = [];
   }
+
+  updatePodium(entries);
 
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < 100; i++) {
@@ -379,12 +394,15 @@ async function renderLeaderboard() {
     }
 
     const tdRank = document.createElement('td');
-    tdRank.textContent = String(rank);
+    tdRank.className = `rank-cell ${rank <= 3 ? `rank-${rank}` : ''}`;
+    tdRank.textContent = `#${rank}`;
 
     const tdUser = document.createElement('td');
+    tdUser.className = 'player-cell';
     tdUser.textContent = usernameText;
 
     const tdElo = document.createElement('td');
+    tdElo.className = 'elo-cell';
     tdElo.textContent = eloText;
 
     tr.appendChild(tdRank);
@@ -543,7 +561,7 @@ function updateOpponentLabel() {
   if (currentMode !== 'play') return;
   const botElo = getEffectiveBotElo();
   const side = playerColor === 'w' ? 'Black' : 'White';
-  opponentNameEl.textContent = `ChessMate Bot (${botElo} Elo) • ${side}`;
+  opponentNameEl.textContent = `EloForge Bot (${botElo} Elo) • ${side}`;
 }
 
 function getDisplayBoard() {
