@@ -1,14 +1,17 @@
-// Cross-Device Account & Elo Sync (Supports Supabase Cloud + Built-in Instant Account Mode)
+// Cross-Device Account & Elo Sync (Supabase + Local Account Fallback)
 const AuthService = (() => {
-  // Optional: Paste your Supabase project credentials to enable real cross-device database sync
-  const SUPABASE_URL = ""https://onqrxqlhehxgucciaawq.supabase.co"
-  const SUPABASE_ANON_KEY = ""sb_publishable_oOEjPSXYoaAifnez6fcWvQ_saD3dXI6"
+  const SUPABASE_URL = "https://onqrxqlhehxgucciaawq.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_oOEjPSXYoaAifnez6fcWvQ_saD3dXI6";
 
-  const ACCOUNTS_STORAGE_KEY = "chessmate_accounts_v1";
-  const SESSION_STORAGE_KEY = "chessmate_active_user_v1";
+  const ACCOUNTS_STORAGE_KEY = "eloforge_accounts_v1";
+  const SESSION_STORAGE_KEY = "eloforge_active_user_v1";
 
   function hasSupabaseConfig() {
-    return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+    return Boolean(
+      SUPABASE_URL &&
+      SUPABASE_ANON_KEY &&
+      SUPABASE_URL.startsWith("https://")
+    );
   }
 
   function loadLocalAccounts() {
@@ -39,7 +42,6 @@ const AuthService = (() => {
     }
   }
 
-  // Simple hash for local fallback accounts (not for high-security production)
   async function hashPassword(password) {
     const enc = new TextEncoder().encode(password);
     const buf = await crypto.subtle.digest("SHA-256", enc);
@@ -53,16 +55,19 @@ const AuthService = (() => {
       apikey: SUPABASE_ANON_KEY,
       "Content-Type": "application/json"
     };
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
 
     const res = await fetch(`${SUPABASE_URL}${path}`, {
       method,
       headers,
       body: body ? JSON.stringify(body) : null
     });
+
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.msg || data.error_description || data.message || "Cloud request failed");
+      throw new Error(data.msg || data.error_description || data.message || "Supabase request failed");
     }
     return data;
   }
@@ -91,20 +96,20 @@ const AuthService = (() => {
 
       if (userId && token) {
         await supabaseRequest("/rest/v1/chess_profiles", "POST", defaultProfile, token).catch(() => {});
+        const session = {
+          mode: "supabase",
+          userId,
+          email: cleanEmail,
+          username: cleanName,
+          token
+        };
+        setActiveSession(session);
+        return { session, profile: defaultProfile, needsEmailConfirm: false };
       }
 
-      const session = {
-        mode: "supabase",
-        userId,
-        email: cleanEmail,
-        username: cleanName,
-        token
-      };
-      setActiveSession(session);
-      return { session, profile: defaultProfile };
+      return { session: null, profile: defaultProfile, needsEmailConfirm: true };
     }
 
-    // Built-in instant account mode
     const accounts = loadLocalAccounts();
     if (accounts[cleanEmail]) {
       throw new Error("An account with this email already exists. Try signing in.");
@@ -124,7 +129,7 @@ const AuthService = (() => {
 
     const session = { mode: "local", email: cleanEmail, username: cleanName };
     setActiveSession(session);
-    return { session, profile };
+    return { session, profile, needsEmailConfirm: false };
   }
 
   async function signIn(email, password) {
@@ -135,6 +140,7 @@ const AuthService = (() => {
         email: cleanEmail,
         password
       });
+
       const userId = authData.user.id;
       const token = authData.access_token;
       const username = authData.user.user_metadata?.username || cleanEmail.split("@")[0];
@@ -146,13 +152,18 @@ const AuthService = (() => {
         token
       ).catch(() => []);
 
-      const profile = rows[0] || {
-        id: userId,
-        username,
-        elo: 1000,
-        solved_drills: [],
-        review_queue: []
-      };
+      let profile = rows[0];
+      if (!profile) {
+        profile = {
+          id: userId,
+          username,
+          elo: 1000,
+          solved_drills: [],
+          review_queue: [],
+          updated_at: new Date().toISOString()
+        };
+        await supabaseRequest("/rest/v1/chess_profiles", "POST", profile, token).catch(() => {});
+      }
 
       const session = { mode: "supabase", userId, email: cleanEmail, username, token };
       setActiveSession(session);
@@ -172,7 +183,7 @@ const AuthService = (() => {
 
   async function fetchCloudProfile(session) {
     if (!session) return null;
-    if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
+    if (session.mode === "supabase" && hasSupabaseConfig() && session.userId && session.token) {
       const rows = await supabaseRequest(
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}&select=*`,
         "GET",
@@ -181,13 +192,14 @@ const AuthService = (() => {
       ).catch(() => []);
       return rows[0] || null;
     }
+
     const accounts = loadLocalAccounts();
     return accounts[session.email] || null;
   }
 
   async function syncProgress(session, progressData) {
     if (!session) return;
-    if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
+    if (session.mode === "supabase" && hasSupabaseConfig() && session.userId && session.token) {
       await supabaseRequest(
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}`,
         "PATCH",
