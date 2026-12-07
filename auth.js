@@ -364,8 +364,8 @@ const AuthService = (() => {
   async function fetchCloudProfile(session) {
     if (!session) return null;
     if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
-      // Do not rotate the refresh token on every page load. Try the persisted access
-      // token first; authedSupabaseRequest refreshes it only if Supabase rejects it.
+      // Keep the persisted session usable. Only refresh after a real 401/403,
+      // so a reload does not rotate the refresh token unnecessarily.
       const rows = await authedSupabaseRequest(
         session,
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}&select=*`,
@@ -398,8 +398,6 @@ const AuthService = (() => {
     if (hasSupabaseConfig()) {
       const leaderboardPath = `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`;
       try {
-        // A public leaderboard must also load for visitors who have not signed in.
-        // Use authenticated access when available to preserve authenticated-only RLS setups.
         const rows = session && session.mode === "supabase"
           ? await authedSupabaseRequest(session, leaderboardPath, "GET")
           : await supabaseRequest(leaderboardPath, "GET");
