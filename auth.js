@@ -348,12 +348,16 @@ const AuthService = (() => {
         };
       });
 
-      if (session && session.email && !rawList.some((x) => x.id === session.email)) {
+      const currentId = (session && (session.userId || session.email)) || "local_player";
+      if (!rawList.some((x) => x.id === currentId || (session && session.email && x.id === session.email))) {
         const parsed = parseInt(localStorage.getItem("eloforge_rating"), 10);
+        const displayName = session && session.username
+          ? sanitizeUsername(session.username, session.email || "")
+          : "Player";
         rawList.push({
-          id: session.email,
-          username: session.username ? sanitizeUsername(session.username, session.email) : "",
-          elo: Number.isFinite(parsed) ? clampElo(parsed) : ""
+          id: currentId,
+          username: displayName,
+          elo: Number.isFinite(parsed) ? clampElo(parsed) : 1000
         });
       }
     }
