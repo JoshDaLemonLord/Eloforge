@@ -30,12 +30,15 @@ const AuthService = (() => {
     "α": "a", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "ν": "v", "κ": "k", "η": "n", "ι": "i"
   };
 
-  // Core blocked stems (checked after normalization & collapsing)
   const BLOCKED_TERMS = [
     "fuck", "shit", "bitch", "asshole", "bastard", "dick", "cock", "pussy", "cunt", "whore", "slut",
     "fag", "faggot", "dyke", "retard", "nigger", "nigga", "kike", "spic", "chink", "wetback", "beaner",
     "coon", "tranny", "kill yourself", "kys"
   ];
+
+  function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
 
   function normalizeForFilter(input) {
     if (!input || typeof input !== "string") return "";
@@ -51,22 +54,22 @@ const AuthService = (() => {
       return ch;
     });
 
-    // Keep alphanumeric characters, collapse repeated letters (e.g. "shiiiit" -> "shit")
-    const lettersOnly = text.replace(/[^a-z0-9]/g, "");
-    const collapsed = lettersOnly.replace(/(.)\1{2,}/g, "$1");
-    const collapsedTwo = lettersOnly.replace(/(.)\1+/g, "$1");
+    const spaced = text.replace(/[^a-z0-9]+/g, " ").trim();
+    const collapsedSpaced = spaced.replace(/([a-z0-9])\1{2,}/g, "$1$1");
+    const singleCollapsedSpaced = spaced.replace(/([a-z0-9])\1+/g, "$1");
 
-    return `${text} ${lettersOnly} ${collapsed} ${collapsedTwo}`;
+    return `${spaced} ${collapsedSpaced} ${singleCollapsedSpaced}`;
   }
 
   function containsProfanityOrSlur(rawText) {
     const normalized = normalizeForFilter(rawText);
-    const compact = normalized.replace(/\s+/g, "");
+    if (!normalized) return false;
 
     return BLOCKED_TERMS.some((term) => {
-      const cleanTerm = term.replace(/[^a-z0-9]/g, "");
+      const cleanTerm = term.toLowerCase().trim();
       if (!cleanTerm) return false;
-      return normalized.includes(cleanTerm) || compact.includes(cleanTerm);
+      const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(cleanTerm)}(?:$|[^a-z0-9])`, "i");
+      return pattern.test(normalized);
     });
   }
 
@@ -310,7 +313,7 @@ const AuthService = (() => {
         "GET",
         null,
         session.token
-      ).catch(() => []);
+      );
 
       if (Array.isArray(rows)) {
         rawList = rows.map((r) => {
@@ -397,6 +400,7 @@ const AuthService = (() => {
     signIn,
     fetchCloudProfile,
     fetchLeaderboardEntries,
+    fetchTopLeaderboard: fetchLeaderboardEntries,
     syncProgress,
     signOut
   };
