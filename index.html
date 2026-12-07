@@ -7,9 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
-<body>
+<body class="theme-classic">
   <div class="ambient-glow" aria-hidden="true"></div>
 
   <header class="top-nav">
@@ -117,7 +117,7 @@
             </select>
           </div>
 
-          <div class="control-group full-width">
+          <div class="control-group">
             <label for="bot-skill-override">Bot Elo Target</label>
             <select id="bot-skill-override">
               <option value="auto" selected>Auto-Match My Elo</option>
@@ -128,6 +128,15 @@
               <option value="1800">1800 Elo Target Bot</option>
             </select>
           </div>
+
+          <div class="control-group">
+            <label for="board-theme">Board Theme</label>
+            <select id="board-theme">
+              <option value="classic" selected>Classic Wood</option>
+              <option value="emerald">Tournament Emerald</option>
+              <option value="slate">Midnight Slate</option>
+            </select>
+          </div>
         </div>
 
         <div id="post-game-card" class="post-game-card hidden">
@@ -136,7 +145,10 @@
             <span id="game-accuracy-badge" class="acc-pill">Accuracy: --%</span>
           </div>
           <p id="game-summary-stats" class="summary-stats"></p>
-          <button id="btn-practice-blunders" class="btn secondary small-btn hidden">🎯 Drill My Blunders in Academy</button>
+          <div class="modal-footer-actions">
+            <button id="btn-copy-pgn" class="btn secondary small-btn">📋 Copy PGN</button>
+            <button id="btn-practice-blunders" class="btn secondary small-btn hidden">🎯 Drill Blunders</button>
+          </div>
         </div>
 
         <div id="play-coach-banner" class="move-analysis-banner neutral">
@@ -149,7 +161,7 @@
         </div>
 
         <div class="fen-loader">
-          <input type="text" id="fen-input" placeholder="Paste custom FEN position...">
+          <input type="text" id="fen-input" placeholder="Paste custom FEN position (unrated)...">
           <button id="btn-load-fen" class="btn secondary">Load FEN</button>
         </div>
       </div>
@@ -161,7 +173,10 @@
               <h2>Road to 1800 Academy</h2>
               <p class="panel-sub">Structured mastery, blunder drills & 60s vision</p>
             </div>
-            <span id="review-badge" class="review-pill hidden">Review Due: 0</span>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <span id="streak-badge" class="review-pill">🔥 0d</span>
+              <span id="review-badge" class="review-pill hidden">Review Due: 0</span>
+            </div>
           </div>
           <div class="progress-wrapper">
             <div class="progress-label">
@@ -284,6 +299,22 @@
     </aside>
   </main>
 
+  <div id="promotion-modal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width: 320px; text-align: center;">
+      <div class="modal-header">
+        <h3>Promote Pawn</h3>
+        <button id="btn-close-promo" class="icon-btn">✕</button>
+      </div>
+      <p class="subtitle">Choose a piece for promotion:</p>
+      <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px;">
+        <button class="btn secondary promo-choice" data-promo="q" style="font-size: 1.5rem;">♛</button>
+        <button class="btn secondary promo-choice" data-promo="r" style="font-size: 1.5rem;">♜</button>
+        <button class="btn secondary promo-choice" data-promo="b" style="font-size: 1.5rem;">♝</button>
+        <button class="btn secondary promo-choice" data-promo="n" style="font-size: 1.5rem;">♞</button>
+      </div>
+    </div>
+  </div>
+
   <div id="auth-modal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
@@ -321,6 +352,7 @@
           <div>Signed in as <strong id="profile-username">Player</strong></div>
           <div class="subtitle" id="profile-email"></div>
           <div class="subtitle" id="profile-sync-mode"></div>
+          <div class="subtitle" id="profile-elo-trend"></div>
         </div>
         <div class="modal-footer-actions">
           <button id="btn-sync-now" class="btn primary">☁️ Sync Now</button>
@@ -333,10 +365,10 @@
   <div id="floating-piece" class="floating-piece hidden"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-  <script src="auth.js?v=3"></script>
+  <script src="auth.js?v=4"></script>
   <script src="engine.js"></script>
   <script src="book.js"></script>
   <script src="drills.js"></script>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
