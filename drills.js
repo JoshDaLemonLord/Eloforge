@@ -1,4 +1,4 @@
-// 1800 Elo Academy Curriculum & Mistake Refutations
+// 1800 Elo Academy Curriculum & Mistake Refutations (24 Drills)
 const DRILL_CURRICULUM = {
   openings: [
     {
@@ -57,6 +57,34 @@ const DRILL_CURRICULUM = {
         "e6": "Playing ...e6 first traps your c8-Bishop behind your own pawns."
       },
       explanation: "3...Bf5! solves the Caro-Kann's main strategic problem, giving Black a solid setup."
+    },
+    {
+      id: "op_5",
+      title: "Ruy Lopez: Morphy Defense Principle",
+      elo: "1500 Elo",
+      color: "b",
+      fen: "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+      line: ["a6", "Ba4", "Nf6"],
+      desc: "Ask White's Bishop its intentions right away with 3...a6 so you always have the option to break the pin with ...b5.",
+      hint: "Challenge the b5-Bishop with your a-pawn.",
+      refutations: {
+        "Bc5": "Allows White to build a strong center with c3 and d4."
+      },
+      explanation: "3...a6 forces Ba4 and sets up flexible development with ...Nf6."
+    },
+    {
+      id: "op_6",
+      title: "French Defense: Challenging the Center",
+      elo: "1600 Elo",
+      color: "b",
+      fen: "rnbqkbnr/ppp2ppp/4p3/3pP3/3P4/8/PPP2PPP/RNBQKBNR b KQkq - 0 3",
+      line: ["c5", "c3", "Nc6"],
+      desc: "When White locks the center with e5, immediately undermine the base of their pawn chain at d4!",
+      hint: "Strike at d4 with your c-pawn.",
+      refutations: {
+        "Nc6": "Blocking your c-pawn makes it much harder to challenge White's center."
+      },
+      explanation: "3...c5! is the thematic French counterblow against White's d4 pawn."
     }
   ],
 
@@ -116,6 +144,32 @@ const DRILL_CURRICULUM = {
         "Re8+": "1. Re8+ trades Rooks (1...Rxe8) instead of keeping pressure."
       },
       explanation: "1. Re7! attacks f7 and b7. After 1...Rf8, 2. Rxb7 wins a pawn with dominance."
+    },
+    {
+      id: "tac_5",
+      title: "Discovered Attack on the Uncastled King",
+      elo: "1450 Elo",
+      color: "w",
+      fen: "r1bqk2r/pppp1ppp/2n5/4N3/2B1n3/8/PPPP1PPP/RNBQ1RK1 w kq - 0 6",
+      line: ["Nxc6", "dxc6", "Re1"],
+      desc: "Win clean structure and pin Black's central Knight against their uncastled King on the e-file.",
+      hint: "Capture the c6-Knight first, then pin on the e-file.",
+      refutations: {
+        "Re1": "Black plays 1...Nxe5 and escapes cleanly."
+      },
+      explanation: "1. Nxc6 dxc6 2. Re1 pins the e4-Knight to the uncastled King."
+    },
+    {
+      id: "tac_6",
+      title: "Smothered Mate Pattern",
+      elo: "1780 Elo",
+      color: "w",
+      fen: "6rk/6pp/7N/8/8/8/8/6K1 w - - 0 1",
+      line: ["Nf7#"],
+      desc: "Black's King is completely boxed in by its own Rook and pawns. Deliver a clean smothered mate!",
+      hint: "Jump the Knight to f7.",
+      refutations: {},
+      explanation: "1. Nf7# is a classic smothered checkmate."
     }
   ],
 
@@ -175,6 +229,30 @@ const DRILL_CURRICULUM = {
         "d5": "Closing the center with d5 relieves pressure on Black."
       },
       explanation: "8. Qc2! is classic prophylaxis—controlling e4 and preparing Rd1."
+    },
+    {
+      id: "str_5",
+      title: "Minority Attack Preparation",
+      elo: "1680 Elo",
+      color: "w",
+      fen: "r2q1rk1/pp1nbppp/2p1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 9",
+      line: ["Rb1", "a5", "a3"],
+      desc: "Prepare b4-b5 to create a backward pawn weakness on Black's Queenside.",
+      hint: "Support the b-pawn advance with Rb1.",
+      refutations: {},
+      explanation: "Rb1 prepares b4 and b5 to weaken Black's c6 pawn."
+    },
+    {
+      id: "str_6",
+      title: "Good Knight vs Bad Bishop",
+      elo: "1760 Elo",
+      color: "w",
+      fen: "4k3/pp1b1ppp/2p1p3/4P3/3P4/2N5/PP3PPP/4K3 w - - 0 1",
+      line: ["Ne4", "Ke7", "Nd6"],
+      desc: "Black's Bishop is locked behind its own pawns. Route your Knight to the dominant d6 outpost!",
+      hint: "Bring your Knight toward d6 via e4.",
+      refutations: {},
+      explanation: "1. Ne4 followed by Nd6 paralyzes Black's Queenside and bad Bishop."
     }
   ],
 
@@ -234,6 +312,32 @@ const DRILL_CURRICULUM = {
         "g4": "Pushing g4 wastes a critical tempo."
       },
       explanation: "1. Kf2! starts bringing the King across to stop Black's a-pawn."
+    },
+    {
+      id: "end_5",
+      title: "Rook Behind Passed Pawn",
+      elo: "1600 Elo",
+      color: "w",
+      fen: "4k3/P7/8/8/8/8/8/R3K3 w - - 0 1",
+      line: ["Kd2", "Kd7", "Kc3"],
+      desc: "Your Rook is already ideally placed behind the passed pawn. Bring your King up to escort it!",
+      hint: "Activate your King toward the pawn.",
+      refutations: {},
+      explanation: "With the Rook behind the pawn, bringing the King guarantees promotion."
+    },
+    {
+      id: "end_6",
+      title: "Triangulation Tempo Loss",
+      elo: "1820 Elo",
+      color: "w",
+      fen: "8/8/3k4/3P4/3K4/8/8/8 w - - 0 1",
+      line: ["Ke4", "Kd7", "Ke5"],
+      desc: "Lose a tempo with your King to seize the critical outflanking square!",
+      hint: "Step to e4 to outmaneuver Black's King.",
+      refutations: {
+        "Kc4": "Allows Black to mirror and hold the opposition."
+      },
+      explanation: "1. Ke4 Kd7 2. Ke5 seizes decisive control over d6 and f6."
     }
   ]
 };
