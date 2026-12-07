@@ -15,14 +15,16 @@ const OpeningBook = (() => {
   };
 
   function getKey(fen) {
-    const parts = fen.split(" ");
-    return `${parts[0]} ${parts[1]} ${parts[2]}`;
+    if (!fen || typeof fen !== "string") return "";
+    const parts = fen.trim().split(/\s+/);
+    return `${parts[0] || ""} ${parts[1] || "w"} ${parts[2] || "-"}`;
   }
 
   function lookupMove(gameInstance) {
+    if (!gameInstance || typeof gameInstance.fen !== "function") return null;
     const key = getKey(gameInstance.fen());
     const candidates = BOOK[key];
-    if (!candidates || candidates.length === 0) return null;
+    if (!Array.isArray(candidates) || candidates.length === 0) return null;
 
     const legalMoves = gameInstance.moves({ verbose: true });
     const validCandidates = candidates
