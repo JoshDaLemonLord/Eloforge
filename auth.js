@@ -160,7 +160,12 @@ const AuthService = (() => {
         },
         body: JSON.stringify({ refresh_token: session.refreshToken })
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        if (res.status === 400 || res.status === 401) {
+          setActiveSession(null);
+        }
+        return null;
+      }
       const data = await res.json();
       if (!data.access_token) return null;
 
@@ -368,7 +373,10 @@ const AuthService = (() => {
         session,
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}&select=*`,
         "GET"
-      ).catch(() => null);
+      ).catch((err) => {
+        console.warn("fetchCloudProfile error:", err);
+        return null;
+      });
 
       if (!Array.isArray(rows) || !rows[0]) return null;
       const safeName = sanitizeUsername(rows[0].username, session.email || "");
@@ -390,20 +398,13 @@ const AuthService = (() => {
   async function fetchLeaderboardEntries(session) {
     let rawList = [];
 
-    if (hasSupabaseConfig()) {
+    if (hasSupabaseConfig() && session && session.mode === "supabase") {
       try {
-        const rows = session && session.mode === "supabase"
-          ? await authedSupabaseRequest(
-              session,
-              `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
-              "GET"
-            )
-          : await supabaseRequest(
-              `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
-              "GET",
-              null,
-              null
-            );
+        const rows = await authedSupabaseRequest(
+          session,
+          `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
+          "GET"
+        );
 
         if (Array.isArray(rows)) {
           rawList = rows.map((r) => {
@@ -474,7 +475,7 @@ const AuthService = (() => {
           updated_at: new Date().toISOString()
         },
         { Prefer: "resolution=merge-duplicates" }
-      ).catch(() => {});
+      ).catch((err) => console.warn("syncProgress failed:", err));
       return;
     }
 
