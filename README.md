@@ -2,6 +2,10 @@
 
 Eloforge is a browser-based chess training application built with vanilla JavaScript, HTML, and CSS. It combines chess gameplay with training tools, opening data, drills, and chess-engine features.
 
+## Creation
+
+Eloforge was created using approximately 90% Gemini-generated code as a test to see what Gemini could do.
+
 ## Features
 
 - Interactive chess board and gameplay
