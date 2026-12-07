@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body class="theme-classic">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -101,7 +101,10 @@
             <h2>Match Setup & Analysis</h2>
             <p class="panel-sub">Calibrated adaptive sparring & live move coaching</p>
           </div>
-          <button id="btn-reset" class="btn primary">✦ New Game</button>
+          <div style="display:flex; gap:6px;">
+            <button id="btn-resign" class="btn secondary" title="Resign Current Rated Game">🏳 Resign</button>
+            <button id="btn-reset" class="btn primary">✦ New Game</button>
+          </div>
         </div>
 
         <div class="settings-grid">
@@ -179,7 +182,7 @@
           <div class="progress-wrapper">
             <div class="progress-label">
               <span>Curriculum Mastery</span>
-              <span id="mastery-count">0 / 4 Solved</span>
+              <span id="mastery-count">0 / 24 Solved</span>
             </div>
             <div class="progress-track">
               <div id="mastery-fill" class="progress-fill" style="width: 0%;"></div>
@@ -198,6 +201,9 @@
 
         <div id="drill-workspace" class="drill-workspace">
           <div id="drill-list" class="lesson-selector"></div>
+          <div id="review-actions-bar" class="hidden" style="margin-bottom: 10px; display: flex; justify-content: flex-end;">
+            <button id="btn-clear-review" class="btn secondary small-btn">🧹 Clear Custom Blunders</button>
+          </div>
 
           <div class="coach-box">
             <div class="coach-header">
@@ -223,7 +229,7 @@
           <div class="vision-top">
             <div>
               <h3>60s Board Vision Drill</h3>
-              <p class="subtitle">Train instant square recognition for 1600–1800 calculation speed.</p>
+              <p class="subtitle">Square coordinates, colors, diagonals & knight jumps.</p>
             </div>
             <div id="vision-timer" class="vision-timer">60s</div>
           </div>
@@ -234,7 +240,7 @@
           </div>
 
           <button id="btn-start-vision" class="btn primary">Start 60s Vision Drill</button>
-          <div id="vision-feedback" class="feedback neutral">Tip: White's a1 is dark; calculate rank/file coordinates fast!</div>
+          <div id="vision-feedback" class="feedback neutral">Tip: White's a1 is dark; knights always switch square color!</div>
         </div>
       </div>
 
@@ -351,6 +357,7 @@
           <div class="subtitle" id="profile-email"></div>
           <div class="subtitle" id="profile-sync-mode"></div>
           <div class="subtitle" id="profile-elo-trend"></div>
+          <svg id="elo-sparkline" width="100%" height="56" viewBox="0 0 280 56" style="margin-top: 8px; display: block;"></svg>
         </div>
         <div class="modal-footer-actions">
           <button id="btn-sync-now" class="btn primary">☁️ Sync Now</button>
@@ -363,10 +370,10 @@
   <div id="floating-piece" class="floating-piece hidden"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-  <script src="auth.js?v=6"></script>
-  <script src="engine.js?v=6"></script>
-  <script src="book.js?v=6"></script>
-  <script src="drills.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="auth.js?v=7"></script>
+  <script src="engine.js?v=7"></script>
+  <script src="book.js?v=7"></script>
+  <script src="drills.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
