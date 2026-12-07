@@ -186,7 +186,7 @@ function renderEloSparkline() {
 
 async function init() {
   setupEventListeners();
-  applyBoardTheme(localStorage.getItem('eloforge_board_theme') || 'classic');
+  applyBoardTheme(localStorage.getItem('eloforge_board_theme') || 'dark');
   renderBoard();
 
   try {
@@ -244,11 +244,14 @@ async function persistUserProgress() {
 }
 
 function applyBoardTheme(themeName) {
-  const valid = ['classic', 'emerald', 'slate', 'solar'].includes(themeName) ? themeName : 'classic';
-  document.body.classList.remove('theme-classic', 'theme-emerald', 'theme-slate', 'theme-solar');
+  const valid = themeName === 'light' ? 'light' : 'dark';
+  document.body.classList.remove('theme-dark', 'theme-light', 'theme-classic', 'theme-emerald', 'theme-slate', 'theme-solar');
   document.body.classList.add(`theme-${valid}`);
-  const selectEl = document.getElementById('app-theme-select');
-  if (selectEl) selectEl.value = valid;
+  const btnEl = document.getElementById('btn-theme');
+  if (btnEl) {
+    btnEl.textContent = valid === 'light' ? '🌙' : '☀️';
+    btnEl.title = valid === 'light' ? 'Switch to Dark Theme' : 'Switch to Daylight Theme';
+  }
   localStorage.setItem('eloforge_board_theme', valid);
 }
 
@@ -257,8 +260,9 @@ function setupEventListeners() {
   document.getElementById('tab-practice').addEventListener('click', () => switchMode('practice'));
   document.getElementById('tab-leaderboard').addEventListener('click', () => switchMode('leaderboard'));
 
-  document.getElementById('app-theme-select').addEventListener('change', (e) => {
-    applyBoardTheme(e.target.value);
+  document.getElementById('btn-theme').addEventListener('click', () => {
+    const next = document.body.classList.contains('theme-light') ? 'dark' : 'light';
+    applyBoardTheme(next);
   });
 
   document.getElementById('btn-refresh-leaderboard').addEventListener('click', () => {
@@ -907,6 +911,7 @@ function handleGlobalPointerUp(e) {
   const fromSq = dragFromSq;
   dragFromSq = null;
   floatingPieceEl.classList.add('hidden');
+  document.querySelectorAll('.dragging-source').forEach((el) => el.classList.remove('dragging-source'));
 
   const targetEl = document.elementFromPoint(e.clientX, e.clientY);
   const sqEl = targetEl ? targetEl.closest('.square') : null;
@@ -1042,6 +1047,7 @@ function playMoveSound(move) {
 }
 
 function drawSingleArrow(svg, fromSq, toSq, color) {
+  const svgNs = "http://www.w3.org/2000/svg";
   const getCoords = (sq) => {
     const file = sq.charCodeAt(0) - 97;
     const rank = 8 - parseInt(sq[1], 10);
@@ -1053,15 +1059,34 @@ function drawSingleArrow(svg, fromSq, toSq, color) {
   const p2 = getCoords(toSq);
   const markerId = `arrow-${color.replace(/[^a-z0-9]/gi, '')}`;
 
-  svg.innerHTML += `
-    <defs>
-      <marker id="${markerId}" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
-        <polygon points="0 0, 4 2, 0 4" fill="${color}" />
-      </marker>
-    </defs>
-    <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" 
-          stroke="${color}" stroke-width="15" stroke-linecap="round" marker-end="url(#${markerId})" />
-  `;
+  if (!svg.querySelector(`#${markerId}`)) {
+    const defs = document.createElementNS(svgNs, "defs");
+    const marker = document.createElementNS(svgNs, "marker");
+    marker.setAttribute("id", markerId);
+    marker.setAttribute("markerWidth", "4");
+    marker.setAttribute("markerHeight", "4");
+    marker.setAttribute("refX", "2.5");
+    marker.setAttribute("refY", "2");
+    marker.setAttribute("orient", "auto");
+
+    const poly = document.createElementNS(svgNs, "polygon");
+    poly.setAttribute("points", "0 0, 4 2, 0 4");
+    poly.setAttribute("fill", color);
+    marker.appendChild(poly);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+  }
+
+  const line = document.createElementNS(svgNs, "line");
+  line.setAttribute("x1", String(p1.x));
+  line.setAttribute("y1", String(p1.y));
+  line.setAttribute("x2", String(p2.x));
+  line.setAttribute("y2", String(p2.y));
+  line.setAttribute("stroke", color);
+  line.setAttribute("stroke-width", "15");
+  line.setAttribute("stroke-linecap", "round");
+  line.setAttribute("marker-end", `url(#${markerId})`);
+  svg.appendChild(line);
 }
 
 function renderAllArrows(tempHintArrow = null) {
@@ -1540,8 +1565,10 @@ function loadNextDrill() {
 }
 
 function updateMasteryUI() {
-  const totalDrills = Math.max(1, Object.values(getCurriculum()).reduce((sum, arr) => sum + arr.length, 0));
-  const count = solvedDrills.filter((id) => !id.startsWith('blunder_')).length;
+  const curr = getCurriculum();
+  const curriculumIds = new Set(Object.values(curr).flat().map((d) => d.id));
+  const totalDrills = Math.max(1, curriculumIds.size);
+  const count = solvedDrills.filter((id) => curriculumIds.has(id)).length;
   document.getElementById('mastery-count').textContent = `${count} / ${totalDrills} Solved`;
   document.getElementById('mastery-fill').style.width = `${Math.min(100, (count / totalDrills) * 100)}%`;
 }
