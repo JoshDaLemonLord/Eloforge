@@ -210,6 +210,7 @@ const AuthService = (() => {
   async function signUp(email, password, username) {
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = sanitizeUsername(username, cleanEmail);
+    const localElo = clampElo(parseInt(localStorage.getItem("eloforge_rating"), 10), 1000);
 
     if (hasSupabaseConfig()) {
       const authData = await supabaseRequest("/auth/v1/signup", "POST", {
@@ -224,7 +225,7 @@ const AuthService = (() => {
       const defaultProfile = {
         id: userId,
         username: cleanName,
-        elo: 1000,
+        elo: localElo,
         solved_drills: [],
         review_queue: [],
         updated_at: new Date().toISOString()
@@ -263,7 +264,7 @@ const AuthService = (() => {
       email: cleanEmail,
       username: cleanName,
       pwHash,
-      elo: 1000,
+      elo: localElo,
       solvedDrills: [],
       reviewQueue: [],
       updatedAt: Date.now()
@@ -300,12 +301,16 @@ const AuthService = (() => {
 
       let profile = rows[0];
       if (!profile) {
+        const localElo = clampElo(parseInt(localStorage.getItem("eloforge_rating"), 10), 1000);
+        const localSolved = JSON.parse(localStorage.getItem("eloforge_solved") || "[]");
+        const localReview = JSON.parse(localStorage.getItem("eloforge_review") || "[]");
+
         profile = {
           id: userId,
           username,
-          elo: 1000,
-          solved_drills: [],
-          review_queue: [],
+          elo: localElo,
+          solved_drills: Array.isArray(localSolved) ? localSolved : [],
+          review_queue: Array.isArray(localReview) ? localReview : [],
           updated_at: new Date().toISOString()
         };
         await supabaseRequest(
@@ -316,7 +321,11 @@ const AuthService = (() => {
           { Prefer: "resolution=merge-duplicates" }
         ).catch(() => {});
       } else {
-        profile.username = sanitizeUsername(profile.username, cleanEmail);
+        profile = {
+          ...profile,
+          username: sanitizeUsername(profile.username, cleanEmail),
+          elo: clampElo(profile.elo, 1000)
+        };
       }
 
       const session = { mode: "supabase", userId, email: cleanEmail, username, token, refreshToken };
@@ -331,9 +340,10 @@ const AuthService = (() => {
     if (acc.pwHash !== pwHash) throw new Error("Incorrect password.");
 
     const safeUsername = sanitizeUsername(acc.username, cleanEmail);
+    const safeElo = clampElo(acc.elo, 1000);
     const session = { mode: "local", email: cleanEmail, username: safeUsername };
     setActiveSession(session);
-    return { session, profile: { ...acc, username: safeUsername } };
+    return { session, profile: { ...acc, username: safeUsername, elo: safeElo } };
   }
 
   async function fetchCloudProfile(session) {
@@ -348,7 +358,8 @@ const AuthService = (() => {
       if (!Array.isArray(rows) || !rows[0]) return null;
       return {
         ...rows[0],
-        username: sanitizeUsername(rows[0].username, session.email || "")
+        username: sanitizeUsername(rows[0].username, session.email || ""),
+        elo: clampElo(rows[0].elo, 1000)
       };
     }
 
