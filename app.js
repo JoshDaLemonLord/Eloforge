@@ -1,6 +1,8 @@
 // Main Application Controller
 const game = new Chess();
 let currentMode = 'play';
+let gameSessionId = 0;
+
 let userRating = parseInt(localStorage.getItem('eloforge_rating'), 10) || 1000;
 let eloHistory = JSON.parse(localStorage.getItem('eloforge_elo_history') || '[]');
 if (!Array.isArray(eloHistory) || eloHistory.length === 0) {
@@ -92,20 +94,6 @@ const AudioFX = (() => {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + duration);
-
-    const clickOsc = ctx.createOscillator();
-    const clickGain = ctx.createGain();
-    clickOsc.type = 'triangle';
-    clickOsc.frequency.setValueAtTime(baseFreq * 4.2, now);
-    clickOsc.frequency.exponentialRampToValueAtTime(180, now + 0.018);
-
-    clickGain.gain.setValueAtTime(gainPeak * 0.5, now);
-    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
-
-    clickOsc.connect(clickGain);
-    clickGain.connect(ctx.destination);
-    clickOsc.start(now);
-    clickOsc.stop(now + 0.02);
   }
 
   return {
@@ -177,11 +165,13 @@ async function init() {
   renderBoard();
 
   try {
-    activeSession = AuthService.getActiveSession();
-    if (activeSession) {
-      activeSession.username = AuthService.sanitizeUsername(activeSession.username, activeSession.email || "");
-      const cloudProfile = await AuthService.fetchCloudProfile(activeSession);
-      if (cloudProfile) applyCloudProfile(cloudProfile);
+    if (window.AuthService) {
+      activeSession = AuthService.getActiveSession();
+      if (activeSession) {
+        activeSession.username = AuthService.sanitizeUsername(activeSession.username, activeSession.email || "");
+        const cloudProfile = await AuthService.fetchCloudProfile(activeSession);
+        if (cloudProfile) applyCloudProfile(cloudProfile);
+      }
     }
   } catch {
     // Keep local state if offline or unauthenticated
@@ -219,7 +209,7 @@ async function persistUserProgress() {
   localStorage.setItem('eloforge_solved', JSON.stringify(solvedDrills));
   localStorage.setItem('eloforge_review', JSON.stringify(reviewQueue));
 
-  if (activeSession) {
+  if (activeSession && window.AuthService) {
     await AuthService.syncProgress(activeSession, {
       elo: userRating,
       solvedDrills,
@@ -277,7 +267,7 @@ function setupEventListeners() {
     document.getElementById('profile-sync-mode').textContent = `Last synced: ${new Date().toLocaleTimeString()}`;
   });
   document.getElementById('btn-sign-out').addEventListener('click', () => {
-    AuthService.signOut();
+    if (window.AuthService) AuthService.signOut();
     activeSession = null;
     updateAccountUI();
     closeAuthModal();
@@ -371,7 +361,7 @@ async function handleAuthSubmit(e) {
   const msgEl = document.getElementById('auth-status-msg');
 
   try {
-    if (authIsRegisterMode) {
+    if (authIsRegisterMode && window.AuthService) {
       AuthService.sanitizeUsername(username, email);
     }
 
@@ -396,7 +386,7 @@ async function handleAuthSubmit(e) {
     updateOpponentLabel();
     updateMasteryUI();
     updateReviewBadge();
-    if (currentMode === 'leaderboard') renderLeaderboard();
+    if (currentMode === 'leaderboard') await renderLeaderboard();
     msgEl.textContent = "Synced!";
   } catch (err) {
     msgEl.textContent = err.message;
@@ -419,7 +409,7 @@ function updateAccountUI() {
     loggedInBox.classList.remove('hidden');
     document.getElementById('profile-username').textContent = activeSession.username;
     document.getElementById('profile-email').textContent = activeSession.email;
-    document.getElementById('profile-sync-mode').textContent = AuthService.hasSupabaseConfig()
+    document.getElementById('profile-sync-mode').textContent = (window.AuthService && AuthService.hasSupabaseConfig())
       ? "Cloud Backend: Supabase Active"
       : "Storage Mode: Local Account Store";
   } else {
@@ -431,6 +421,7 @@ function updateAccountUI() {
 
 function switchMode(mode, targetPracticeCat = null) {
   currentMode = mode;
+  gameSessionId++;
   clearAnnotations();
   stopClock();
   stopVisionDrill();
@@ -508,7 +499,9 @@ async function renderLeaderboard() {
 
   let allEntries = [];
   try {
-    allEntries = await AuthService.fetchLeaderboardEntries(activeSession);
+    if (window.AuthService) {
+      allEntries = await AuthService.fetchLeaderboardEntries(activeSession);
+    }
   } catch (err) {
     console.error("Leaderboard load error:", err);
     allEntries = [];
@@ -597,6 +590,8 @@ function handlePracticeCategorySelect(cat) {
 }
 
 function startNewGame() {
+  gameSessionId++;
+  const sessionToken = gameSessionId;
   stopClock();
   clearAnnotations();
   game.reset();
@@ -645,11 +640,16 @@ function startNewGame() {
 
   if (playerColor === 'b') {
     statusEl.textContent = "Bot is thinking...";
-    setTimeout(makeBotMove, 320);
+    setTimeout(() => {
+      if (sessionToken === gameSessionId && currentMode === 'play') {
+        makeBotMove(sessionToken);
+      }
+    }, 320);
   }
 }
 
 function loadCustomFen() {
+  gameSessionId++;
   const fenStr = document.getElementById('fen-input').value.trim().slice(0, 120);
   if (!fenStr) return;
   if (!game.load(fenStr)) {
@@ -687,14 +687,17 @@ function startClock() {
 }
 
 function stopClock() {
-  if (clockInterval) clearInterval(clockInterval);
+  if (clockInterval) {
+    clearInterval(clockInterval);
+    clockInterval = null;
+  }
 }
 
-function handleFlagFall(loserColor) {
+async function handleFlagFall(loserColor) {
   stopClock();
   const userWon = loserColor !== playerColor;
   statusEl.textContent = userWon ? "Bot Flagged! You Win" : "Time Out! Bot Wins";
-  adjustRating(userWon ? 1 : 0);
+  await adjustRating(userWon ? 1 : 0);
   showPostGameSummary(userWon ? "Won on time" : "Lost on time");
 }
 
@@ -718,7 +721,7 @@ function updateClockDisplay() {
 function getEffectiveBotElo() {
   const override = document.getElementById('bot-skill-override').value;
   if (override === 'auto') return userRating;
-  return parseInt(override, 10);
+  return parseInt(override, 10) || 1000;
 }
 
 function updateOpponentLabel() {
@@ -784,7 +787,7 @@ function renderBoard() {
         pieceSpan.textContent = PIECE_SYMBOLS[symbolKey];
 
         pieceSpan.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0 || visionActive || viewMoveIndex !== -1) return;
+          if (e.button !== 0 || visionActive || viewMoveIndex !== -1 || pendingPromotion) return;
           const activePlayerColor = currentMode === 'practice' ? getActiveDrill().color : playerColor;
           if (game.turn() !== activePlayerColor || piece.color !== activePlayerColor) return;
 
@@ -794,6 +797,7 @@ function renderBoard() {
           selectedSquare = squareName;
           floatingPieceEl.className = `floating-piece ${isWhitePiece ? 'piece-white' : 'piece-black'}`;
           floatingPieceEl.textContent = PIECE_SYMBOLS[symbolKey];
+          floatingPieceEl.classList.remove('hidden');
           floatingPieceEl.style.left = `${e.clientX}px`;
           floatingPieceEl.style.top = `${e.clientY}px`;
           pieceSpan.classList.add('dragging-source');
@@ -893,13 +897,14 @@ function closePromotionModal(promotionPiece) {
   commitPlayerMove(ctx.fromSq, ctx.toSq, promotionPiece, ctx.fenBefore, ctx.evalBefore, ctx.activePlayerColor);
 }
 
-function commitPlayerMove(fromSq, toSq, promotionPiece, fenBefore, evalBefore, activePlayerColor) {
+async function commitPlayerMove(fromSq, toSq, promotionPiece, fenBefore, evalBefore, activePlayerColor) {
   const move = game.move({ from: fromSq, to: toSq, promotion: promotionPiece || 'q' });
   if (!move) {
     renderBoard();
     return;
   }
 
+  const sessionToken = gameSessionId;
   clearAnnotations();
   selectedSquare = null;
   lastMove = move;
@@ -915,8 +920,10 @@ function commitPlayerMove(fromSq, toSq, promotionPiece, fenBefore, evalBefore, a
   renderBoard();
 
   if (currentMode === 'play') {
-    const evalAfter = ChessEngine.evaluateBoard(game);
-    const analysis = ChessEngine.classifyMove(evalBefore, evalAfter, activePlayerColor);
+    const evalAfter = window.ChessEngine ? ChessEngine.evaluateBoard(game) : 0;
+    const analysis = window.ChessEngine
+      ? ChessEngine.classifyMove(evalBefore, evalAfter, activePlayerColor)
+      : { label: "Move", css: "neutral", msg: "" };
     updatePlayBanner(analysis);
 
     moveRecords.push({ move, analysis, fenAfter: game.fen() });
@@ -928,9 +935,13 @@ function commitPlayerMove(fromSq, toSq, promotionPiece, fenBefore, evalBefore, a
 
     if (!game.game_over()) {
       statusEl.textContent = "Bot is thinking...";
-      setTimeout(makeBotMove, 260);
+      setTimeout(() => {
+        if (sessionToken === gameSessionId && currentMode === 'play') {
+          makeBotMove(sessionToken);
+        }
+      }, 260);
     } else {
-      handleGameEnd();
+      await handleGameEnd();
     }
   } else {
     evaluateDrillMove(move);
@@ -948,13 +959,13 @@ function handleSquareClick(square) {
     return;
   }
 
-  if (game.game_over()) return;
+  if (game.game_over() || pendingPromotion) return;
   const activePlayerColor = currentMode === 'practice' ? getActiveDrill().color : playerColor;
   if (game.turn() !== activePlayerColor) return;
 
   if (selectedSquare) {
     const fenBefore = game.fen();
-    const evalBefore = ChessEngine.evaluateBoard(game);
+    const evalBefore = window.ChessEngine ? ChessEngine.evaluateBoard(game) : 0;
 
     if (isPromotionMove(selectedSquare, square)) {
       openPromotionModal(selectedSquare, square, fenBefore, evalBefore, activePlayerColor);
@@ -1016,15 +1027,20 @@ function clearAnnotations() {
   arrowSvgEl.innerHTML = '';
 }
 
-function makeBotMove() {
+async function makeBotMove(sessionToken = gameSessionId) {
+  if (sessionToken !== gameSessionId || currentMode !== 'play') return;
   if (viewMoveIndex !== -1) returnToLivePosition();
+  if (game.game_over()) return;
+
   const botElo = getEffectiveBotElo();
-  const profile = ChessEngine.getEloProfile(botElo);
-  const bookMove = profile.useBook ? OpeningBook.lookupMove(game) : null;
-  const chosenMove = bookMove || ChessEngine.findMoveForElo(game, botElo);
+  const profile = window.ChessEngine ? ChessEngine.getEloProfile(botElo) : { useBook: false };
+  const bookMove = (profile.useBook && window.OpeningBook) ? OpeningBook.lookupMove(game) : null;
+  const chosenMove = bookMove || (window.ChessEngine ? ChessEngine.findMoveForElo(game, botElo) : game.moves({ verbose: true })[0]);
   if (!chosenMove) return;
 
   const executed = game.move(chosenMove);
+  if (!executed) return;
+
   lastMove = executed;
   playMoveSound(executed);
 
@@ -1038,11 +1054,12 @@ function makeBotMove() {
   moveRecords.push({ move: executed, analysis: null, fenAfter: game.fen() });
   renderMoveHistory();
 
-  if (game.game_over()) handleGameEnd();
+  if (game.game_over()) await handleGameEnd();
 }
 
 function undoMove() {
   if (currentMode !== 'play' || moveRecords.length < 2) return;
+  gameSessionId++;
   game.undo();
   game.undo();
   moveRecords.splice(-2, 2);
@@ -1119,7 +1136,7 @@ function renderMoveHistory() {
 
 function saveBlunderDrill(fenBefore, blunderSan, color) {
   const temp = new Chess(fenBefore);
-  const best = ChessEngine.findMoveForElo(temp, 1700);
+  const best = window.ChessEngine ? ChessEngine.findMoveForElo(temp, 1700) : temp.moves({ verbose: true })[0];
   if (!best) return;
 
   const id = `blunder_${Date.now()}`;
@@ -1143,19 +1160,19 @@ function saveBlunderDrill(fenBefore, blunderSan, color) {
   document.getElementById('btn-practice-blunders').classList.remove('hidden');
 }
 
-function handleGameEnd() {
+async function handleGameEnd() {
   stopClock();
   AudioFX.success();
   if (game.in_checkmate()) {
     const userWon = game.turn() !== playerColor;
-    const delta = adjustRating(userWon ? 1 : 0);
+    const delta = await adjustRating(userWon ? 1 : 0);
     const sign = delta >= 0 ? `+${delta}` : `${delta}`;
     statusEl.textContent = userWon
       ? `Checkmate! You Win (${sign} Elo)`
       : `Checkmate! Bot Wins (${sign} Elo)`;
     showPostGameSummary(userWon ? `Checkmate victory (${sign} Elo)` : `Checkmate defeat (${sign} Elo)`);
   } else {
-    const delta = adjustRating(0.5);
+    const delta = await adjustRating(0.5);
     const sign = delta >= 0 ? `+${delta}` : `${delta}`;
     statusEl.textContent = `Draw (${sign} Elo)`;
     showPostGameSummary(`Draw (${sign} Elo)`);
@@ -1178,12 +1195,14 @@ function showPostGameSummary(resultText) {
     `${resultText} • ${greats} Great • ${inaccuracies} Inaccuracies • ${blunders} Blunders`;
 }
 
-function adjustRating(scoreResult) {
+async function adjustRating(scoreResult) {
   if (isCustomFenGame) return 0;
   const botElo = getEffectiveBotElo();
-  const delta = ChessEngine.calculateEloChange(userRating, botElo, scoreResult);
+  const delta = window.ChessEngine
+    ? ChessEngine.calculateEloChange(userRating, botElo, scoreResult)
+    : (scoreResult === 1 ? 12 : scoreResult === 0.5 ? 0 : -12);
   userRating = Math.max(100, Math.min(4000, userRating + delta));
-  persistUserProgress();
+  await persistUserProgress();
   ratingEl.textContent = userRating;
   updateOpponentLabel();
   return delta;
@@ -1225,23 +1244,40 @@ function updateEvalBar(activeGame) {
     evalScoreEl.textContent = whiteWon ? 'M' : '-M';
     return;
   }
-  const raw = ChessEngine.evaluateBoard(activeGame) / 100;
+  const raw = window.ChessEngine ? ChessEngine.evaluateBoard(activeGame) / 100 : 0;
   const clamped = Math.max(-10, Math.min(10, raw));
   evalFillEl.style.height = `${50 + clamped * 5}%`;
   evalScoreEl.textContent = (raw > 0 ? '+' : '') + raw.toFixed(1);
 }
 
+function getCurriculum() {
+  return window.DRILL_CURRICULUM || { openings: [], tactics: [], strategy: [], endgames: [] };
+}
+
 function getDrillsForCategory(cat) {
+  const curr = getCurriculum();
   if (cat === 'review') {
-    const all = [...Object.values(DRILL_CURRICULUM).flat(), ...customBlunderDrills];
+    const all = [...Object.values(curr).flat(), ...customBlunderDrills];
     return all.filter((d) => reviewQueue.includes(d.id));
   }
-  return DRILL_CURRICULUM[cat] || [];
+  return curr[cat] || [];
 }
 
 function getActiveDrill() {
+  const curr = getCurriculum();
   const list = getDrillsForCategory(activeCategory);
-  return list[activeDrillIndex] || DRILL_CURRICULUM.openings[0];
+  return list[activeDrillIndex] || (curr.openings && curr.openings[0]) || {
+    id: 'fallback_1',
+    title: 'Practice Position',
+    elo: '1200 Elo',
+    color: 'w',
+    fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    line: ['e4'],
+    desc: 'Play a strong opening move.',
+    hint: 'Move the king pawn forward.',
+    refutations: {},
+    explanation: 'e4 controls the center.'
+  };
 }
 
 function renderDrillList() {
@@ -1301,7 +1337,7 @@ function loadDrill(category, index) {
 
 function updateStepTag() {
   const drill = getActiveDrill();
-  const totalUserMoves = Math.ceil(drill.line.length / 2);
+  const totalUserMoves = Math.max(1, Math.ceil(drill.line.length / 2));
   const currentUserMove = Math.floor(currentLineStep / 2) + 1;
   document.getElementById('drill-step-tag').textContent = `Step ${Math.min(currentUserMove, totalUserMoves)} of ${totalUserMoves}`;
 }
@@ -1353,7 +1389,7 @@ function evaluateDrillMove(move) {
   }
 }
 
-function completeDrill(drill) {
+async function completeDrill(drill) {
   AudioFX.success();
   recordDailyActivity();
   const feedbackEl = document.getElementById('coach-feedback');
@@ -1365,16 +1401,16 @@ function completeDrill(drill) {
     solvedDrills.push(drill.id);
   }
   reviewQueue = reviewQueue.filter((id) => id !== drill.id);
-  persistUserProgress();
+  await persistUserProgress();
   updateMasteryUI();
   updateReviewBadge();
   renderDrillList();
 }
 
-function addToReviewQueue(drillId) {
+async function addToReviewQueue(drillId) {
   if (!reviewQueue.includes(drillId)) {
     reviewQueue.push(drillId);
-    persistUserProgress();
+    await persistUserProgress();
     updateReviewBadge();
   }
 }
@@ -1408,7 +1444,9 @@ function giveHint() {
     const match = game.moves({ verbose: true }).find((m) => m.san === nextSan);
     if (match) renderAllArrows({ from: match.from, to: match.to, color: 'rgba(229, 169, 59, 0.88)' });
   } else if (currentMode === 'play' && game.turn() === playerColor && !game.game_over()) {
-    const best = OpeningBook.lookupMove(game) || ChessEngine.findMoveForElo(game, 1750);
+    const best = (window.OpeningBook && OpeningBook.lookupMove(game))
+      || (window.ChessEngine && ChessEngine.findMoveForElo(game, 1750))
+      || game.moves({ verbose: true })[0];
     if (best) {
       renderAllArrows({ from: best.from, to: best.to, color: 'rgba(229, 169, 59, 0.88)' });
       updatePlayBanner({
@@ -1430,10 +1468,10 @@ function loadNextDrill() {
 }
 
 function updateMasteryUI() {
-  const totalDrills = Object.values(DRILL_CURRICULUM).reduce((sum, arr) => sum + arr.length, 0);
+  const totalDrills = Math.max(1, Object.values(getCurriculum()).reduce((sum, arr) => sum + arr.length, 0));
   const count = solvedDrills.filter((id) => !id.startsWith('blunder_')).length;
   document.getElementById('mastery-count').textContent = `${count} / ${totalDrills} Solved`;
-  document.getElementById('mastery-fill').style.width = `${(count / totalDrills) * 100}%`;
+  document.getElementById('mastery-fill').style.width = `${Math.min(100, (count / totalDrills) * 100)}%`;
 }
 
 function startVisionDrill() {
@@ -1461,7 +1499,10 @@ function startVisionDrill() {
 
 function stopVisionDrill() {
   visionActive = false;
-  if (visionInterval) clearInterval(visionInterval);
+  if (visionInterval) {
+    clearInterval(visionInterval);
+    visionInterval = null;
+  }
 }
 
 function isSquareLight(sq) {
