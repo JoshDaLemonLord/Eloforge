@@ -1,4 +1,4 @@
-// Cross-Device Account & Elo Sync (Supabase + Local Account Fallback)
+// Cross-Device Account & Elo Sync (Supabase + Auto Token Refresh + Local Fallback)
 const AuthService = (() => {
   const SUPABASE_URL = "https://onqrxqlhehxgucciaawq.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_oOEjPSXYoaAifnez6fcWvQ_saD3dXI6";
@@ -7,22 +7,9 @@ const AuthService = (() => {
   const SESSION_STORAGE_KEY = "eloforge_active_user_v1";
 
   const LEET_MAP = {
-    "0": "o",
-    "1": "i",
-    "!": "i",
-    "|": "l",
-    "3": "e",
-    "4": "a",
-    "@": "a",
-    "5": "s",
-    "$": "s",
-    "7": "t",
-    "+": "t",
-    "8": "b",
-    "9": "g",
-    "6": "g",
-    "×": "x",
-    "*": ""
+    "0": "o", "1": "i", "!": "i", "|": "l", "3": "e", "4": "a", "@": "a",
+    "5": "s", "$": "s", "7": "t", "+": "t", "8": "b", "9": "g", "6": "g",
+    "×": "x", "*": ""
   };
 
   const HOMOGLYPH_MAP = {
@@ -44,30 +31,22 @@ const AuthService = (() => {
 
   function normalizeForFilter(input) {
     if (!input || typeof input !== "string") return "";
-
-    let text = input
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-
+    let text = input.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     text = text.replace(/./g, (ch) => {
       if (Object.prototype.hasOwnProperty.call(HOMOGLYPH_MAP, ch)) return HOMOGLYPH_MAP[ch];
       if (Object.prototype.hasOwnProperty.call(LEET_MAP, ch)) return LEET_MAP[ch];
       return ch;
     });
-
     const spaced = text.replace(/[^a-z0-9]+/g, " ").trim();
     const collapsedSpaced = spaced.replace(/([a-z0-9])\1{2,}/g, "$1$1");
     const singleCollapsedSpaced = spaced.replace(/([a-z0-9])\1+/g, "$1");
     const reversed = singleCollapsedSpaced.split(/\s+/).map((w) => w.split("").reverse().join("")).join(" ");
-
     return `${spaced} ${collapsedSpaced} ${singleCollapsedSpaced} ${reversed}`;
   }
 
   function containsProfanityOrSlur(rawText) {
     const normalized = normalizeForFilter(rawText);
     if (!normalized) return false;
-
     return BLOCKED_TERMS.some((term) => {
       const cleanTerm = term.toLowerCase().trim();
       if (!cleanTerm) return false;
@@ -80,7 +59,6 @@ const AuthService = (() => {
     if (typeof rawName === "string" && containsProfanityOrSlur(rawName)) {
       throw new Error("Username contains restricted or inappropriate language.");
     }
-
     const fallbackBase = (fallbackEmail.split("@")[0] || "Player")
       .replace(/[^a-zA-Z0-9_-]/g, "")
       .slice(0, 18) || "Player";
@@ -90,7 +68,6 @@ const AuthService = (() => {
       : safeFallbackBase;
 
     if (typeof rawName !== "string") return fallback;
-
     const cleaned = rawName
       .replace(/<[^>]*>/g, "")
       .replace(/[^\p{L}\p{N}_\-.\s]/gu, "")
@@ -115,11 +92,7 @@ const AuthService = (() => {
   }
 
   function hasSupabaseConfig() {
-    return Boolean(
-      SUPABASE_URL &&
-      SUPABASE_ANON_KEY &&
-      SUPABASE_URL.startsWith("https://")
-    );
+    return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_URL.startsWith("https://"));
   }
 
   function loadLocalAccounts() {
@@ -131,7 +104,11 @@ const AuthService = (() => {
   }
 
   function saveLocalAccounts(accounts) {
-    localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
+    try {
+      localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
+    } catch {
+      // Ignore storage quota/sandbox restrictions
+    }
   }
 
   function getActiveSession() {
@@ -143,10 +120,14 @@ const AuthService = (() => {
   }
 
   function setActiveSession(session) {
-    if (session) {
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-    } else {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
+    try {
+      if (session) {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      } else {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage restrictions
     }
   }
 
@@ -158,10 +139,38 @@ const AuthService = (() => {
       .join("");
   }
 
-  async function supabaseRequest(path, method = "GET", body = null, token = null) {
+  async function refreshSupabaseSession(session) {
+    if (!session || !session.refreshToken || !hasSupabaseConfig()) return null;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ refresh_token: session.refreshToken })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data.access_token) return null;
+
+      const updated = {
+        ...session,
+        token: data.access_token,
+        refreshToken: data.refresh_token || session.refreshToken
+      };
+      setActiveSession(updated);
+      return updated;
+    } catch {
+      return null;
+    }
+  }
+
+  async function supabaseRequest(path, method = "GET", body = null, token = null, extraHeaders = {}) {
     const headers = {
       apikey: SUPABASE_ANON_KEY,
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      ...extraHeaders
     };
     if (token) {
       headers.Authorization = `Bearer ${token}`;
@@ -175,9 +184,27 @@ const AuthService = (() => {
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.msg || data.error_description || data.message || "Supabase request failed");
+      const err = new Error(data.msg || data.error_description || data.message || "Supabase request failed");
+      err.status = res.status;
+      throw err;
     }
     return data;
+  }
+
+  async function authedSupabaseRequest(session, path, method = "GET", body = null, extraHeaders = {}) {
+    if (!session || session.mode !== "supabase") return null;
+    try {
+      return await supabaseRequest(path, method, body, session.token, extraHeaders);
+    } catch (err) {
+      if (err.status === 401 && session.refreshToken) {
+        const refreshed = await refreshSupabaseSession(session);
+        if (refreshed) {
+          Object.assign(session, refreshed);
+          return await supabaseRequest(path, method, body, refreshed.token, extraHeaders);
+        }
+      }
+      throw err;
+    }
   }
 
   async function signUp(email, password, username) {
@@ -193,6 +220,7 @@ const AuthService = (() => {
 
       const userId = authData.user?.id;
       const token = authData.access_token;
+      const refreshToken = authData.refresh_token || null;
       const defaultProfile = {
         id: userId,
         username: cleanName,
@@ -203,13 +231,21 @@ const AuthService = (() => {
       };
 
       if (userId && token) {
-        await supabaseRequest("/rest/v1/chess_profiles", "POST", defaultProfile, token).catch(() => {});
+        await supabaseRequest(
+          "/rest/v1/chess_profiles",
+          "POST",
+          defaultProfile,
+          token,
+          { Prefer: "resolution=merge-duplicates" }
+        ).catch(() => {});
+
         const session = {
           mode: "supabase",
           userId,
           email: cleanEmail,
           username: cleanName,
-          token
+          token,
+          refreshToken
         };
         setActiveSession(session);
         return { session, profile: defaultProfile, needsEmailConfirm: false };
@@ -251,6 +287,7 @@ const AuthService = (() => {
 
       const userId = authData.user.id;
       const token = authData.access_token;
+      const refreshToken = authData.refresh_token || null;
       const rawMetaName = authData.user.user_metadata?.username || cleanEmail.split("@")[0];
       const username = sanitizeUsername(rawMetaName, cleanEmail);
 
@@ -271,12 +308,18 @@ const AuthService = (() => {
           review_queue: [],
           updated_at: new Date().toISOString()
         };
-        await supabaseRequest("/rest/v1/chess_profiles", "POST", profile, token).catch(() => {});
+        await supabaseRequest(
+          "/rest/v1/chess_profiles",
+          "POST",
+          profile,
+          token,
+          { Prefer: "resolution=merge-duplicates" }
+        ).catch(() => {});
       } else {
         profile.username = sanitizeUsername(profile.username, cleanEmail);
       }
 
-      const session = { mode: "supabase", userId, email: cleanEmail, username, token };
+      const session = { mode: "supabase", userId, email: cleanEmail, username, token, refreshToken };
       setActiveSession(session);
       return { session, profile };
     }
@@ -295,14 +338,14 @@ const AuthService = (() => {
 
   async function fetchCloudProfile(session) {
     if (!session) return null;
-    if (session.mode === "supabase" && hasSupabaseConfig() && session.userId && session.token) {
-      const rows = await supabaseRequest(
+    if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
+      const rows = await authedSupabaseRequest(
+        session,
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}&select=*`,
-        "GET",
-        null,
-        session.token
-      ).catch(() => []);
-      if (!rows[0]) return null;
+        "GET"
+      ).catch(() => null);
+
+      if (!Array.isArray(rows) || !rows[0]) return null;
       return {
         ...rows[0],
         username: sanitizeUsername(rows[0].username, session.email || "")
@@ -316,13 +359,11 @@ const AuthService = (() => {
   async function fetchLeaderboardEntries(session) {
     let rawList = [];
 
-    if (hasSupabaseConfig() && ((session && session.mode === "supabase" && session.token) || !session)) {
-      const token = session && session.mode === "supabase" ? session.token : null;
-      const rows = await supabaseRequest(
+    if (hasSupabaseConfig() && session && session.mode === "supabase") {
+      const rows = await authedSupabaseRequest(
+        session,
         `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
-        "GET",
-        null,
-        token
+        "GET"
       ).catch(() => []);
 
       if (Array.isArray(rows)) {
@@ -375,17 +416,20 @@ const AuthService = (() => {
     if (!session) return;
     const safeElo = clampElo(progressData.elo, 1000);
 
-    if (session.mode === "supabase" && hasSupabaseConfig() && session.userId && session.token) {
-      await supabaseRequest(
-        `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}`,
-        "PATCH",
+    if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
+      await authedSupabaseRequest(
+        session,
+        `/rest/v1/chess_profiles`,
+        "POST",
         {
+          id: session.userId,
+          username: sanitizeUsername(session.username, session.email || ""),
           elo: safeElo,
           solved_drills: progressData.solvedDrills,
           review_queue: progressData.reviewQueue,
           updated_at: new Date().toISOString()
         },
-        session.token
+        { Prefer: "resolution=merge-duplicates" }
       ).catch(() => {});
       return;
     }
