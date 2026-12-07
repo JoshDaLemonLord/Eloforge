@@ -423,7 +423,8 @@ async function renderLeaderboard() {
   let allEntries = [];
   try {
     allEntries = await AuthService.fetchLeaderboardEntries(activeSession);
-  } catch {
+  } catch (err) {
+    console.error("Leaderboard load error:", err);
     allEntries = [];
   }
 
