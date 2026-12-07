@@ -596,21 +596,21 @@ async function renderLeaderboard() {
 
   if (subtitleEl) {
     if (activeLeaderboardDivision === 'all') {
-      subtitleEl.textContent = `Showing all ${allEntries.length} players ranked by Elo. Blank fields stay blank.`;
+      subtitleEl.textContent = `Showing all ${allEntries.length} players ranked by Elo.`;
     } else if (activeLeaderboardDivision === 'top100') {
-      subtitleEl.textContent = "Top 100 ladder. All 100 ranks render; empty slots and blank fields stay blank.";
+      subtitleEl.textContent = "Top 100 ladder.";
     } else if (activeLeaderboardDivision === 'master') {
-      subtitleEl.textContent = "Master division (1800+ Elo). Blank fields stay blank.";
+      subtitleEl.textContent = "Master division (1800+ Elo).";
     } else if (activeLeaderboardDivision === 'club') {
-      subtitleEl.textContent = "Club division (1400–1799 Elo). Blank fields stay blank.";
+      subtitleEl.textContent = "Club division (1400–1799 Elo).";
     } else {
-      subtitleEl.textContent = "Rising division (<1400 Elo). Blank fields stay blank.";
+      subtitleEl.textContent = "Rising division (<1400 Elo).";
     }
   }
 
   const rowCount = activeLeaderboardDivision === 'top100'
-    ? 100
-    : Math.max(filtered.length, 10);
+    ? Math.min(100, filtered.length)
+    : filtered.length;
 
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < rowCount; i++) {
