@@ -6,6 +6,102 @@ const AuthService = (() => {
   const ACCOUNTS_STORAGE_KEY = "eloforge_accounts_v1";
   const SESSION_STORAGE_KEY = "eloforge_active_user_v1";
 
+  const LEET_MAP = {
+    "0": "o",
+    "1": "i",
+    "!": "i",
+    "|": "l",
+    "3": "e",
+    "4": "a",
+    "@": "a",
+    "5": "s",
+    "$": "s",
+    "7": "t",
+    "+": "t",
+    "8": "b",
+    "9": "g",
+    "6": "g",
+    "×": "x",
+    "*": ""
+  };
+
+  const HOMOGLYPH_MAP = {
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "у": "y", "і": "i", "ј": "j", "ѕ": "s",
+    "α": "a", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "ν": "v", "κ": "k", "η": "n", "ι": "i"
+  };
+
+  // Core blocked stems (checked after normalization & collapsing)
+  const BLOCKED_TERMS = [
+    "fuck", "shit", "bitch", "asshole", "bastard", "dick", "cock", "pussy", "cunt", "whore", "slut",
+    "fag", "faggot", "dyke", "retard", "nigger", "nigga", "kike", "spic", "chink", "wetback", "beaner",
+    "coon", "tranny", "kill yourself", "kys"
+  ];
+
+  function normalizeForFilter(input) {
+    if (!input || typeof input !== "string") return "";
+
+    let text = input
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+
+    text = text.replace(/./g, (ch) => {
+      if (Object.prototype.hasOwnProperty.call(HOMOGLYPH_MAP, ch)) return HOMOGLYPH_MAP[ch];
+      if (Object.prototype.hasOwnProperty.call(LEET_MAP, ch)) return LEET_MAP[ch];
+      return ch;
+    });
+
+    // Keep alphanumeric characters, collapse repeated letters (e.g. "shiiiit" -> "shit")
+    const lettersOnly = text.replace(/[^a-z0-9]/g, "");
+    const collapsed = lettersOnly.replace(/(.)\1{2,}/g, "$1");
+    const collapsedTwo = lettersOnly.replace(/(.)\1+/g, "$1");
+
+    return `${text} ${lettersOnly} ${collapsed} ${collapsedTwo}`;
+  }
+
+  function containsProfanityOrSlur(rawText) {
+    const normalized = normalizeForFilter(rawText);
+    const compact = normalized.replace(/\s+/g, "");
+
+    return BLOCKED_TERMS.some((term) => {
+      const cleanTerm = term.replace(/[^a-z0-9]/g, "");
+      if (!cleanTerm) return false;
+      return normalized.includes(cleanTerm) || compact.includes(cleanTerm);
+    });
+  }
+
+  function sanitizeUsername(rawName, fallbackEmail = "") {
+    if (typeof rawName === "string" && containsProfanityOrSlur(rawName)) {
+      throw new Error("Username contains restricted or inappropriate language.");
+    }
+
+    const fallbackBase = (fallbackEmail.split("@")[0] || "Player")
+      .replace(/[^a-zA-Z0-9_-]/g, "")
+      .slice(0, 18) || "Player";
+    const fallback = containsProfanityOrSlur(fallbackBase) ? "Player" : fallbackBase;
+
+    if (typeof rawName !== "string") return fallback;
+
+    const cleaned = rawName
+      .replace(/<[^>]*>/g, "")
+      .replace(/[^\p{L}\p{N}_\-.\s]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 24);
+
+    if (!cleaned) return fallback;
+    if (containsProfanityOrSlur(cleaned)) {
+      throw new Error("Username contains restricted or inappropriate language.");
+    }
+    return cleaned;
+  }
+
+  function clampElo(val, fallback = 1000) {
+    const num = typeof val === "number" ? val : Number(val);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(100, Math.min(4000, Math.round(num)));
+  }
+
   function hasSupabaseConfig() {
     return Boolean(
       SUPABASE_URL &&
@@ -74,7 +170,7 @@ const AuthService = (() => {
 
   async function signUp(email, password, username) {
     const cleanEmail = email.trim().toLowerCase();
-    const cleanName = (username || cleanEmail.split("@")[0]).trim();
+    const cleanName = sanitizeUsername(username, cleanEmail);
 
     if (hasSupabaseConfig()) {
       const authData = await supabaseRequest("/auth/v1/signup", "POST", {
@@ -143,7 +239,8 @@ const AuthService = (() => {
 
       const userId = authData.user.id;
       const token = authData.access_token;
-      const username = authData.user.user_metadata?.username || cleanEmail.split("@")[0];
+      const rawMetaName = authData.user.user_metadata?.username || cleanEmail.split("@")[0];
+      const username = sanitizeUsername(rawMetaName, cleanEmail);
 
       const rows = await supabaseRequest(
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(userId)}&select=*`,
@@ -163,6 +260,8 @@ const AuthService = (() => {
           updated_at: new Date().toISOString()
         };
         await supabaseRequest("/rest/v1/chess_profiles", "POST", profile, token).catch(() => {});
+      } else {
+        profile.username = sanitizeUsername(profile.username, cleanEmail);
       }
 
       const session = { mode: "supabase", userId, email: cleanEmail, username, token };
@@ -176,9 +275,10 @@ const AuthService = (() => {
     const pwHash = await hashPassword(password);
     if (acc.pwHash !== pwHash) throw new Error("Incorrect password.");
 
-    const session = { mode: "local", email: cleanEmail, username: acc.username };
+    const safeUsername = sanitizeUsername(acc.username, cleanEmail);
+    const session = { mode: "local", email: cleanEmail, username: safeUsername };
     setActiveSession(session);
-    return { session, profile: acc };
+    return { session, profile: { ...acc, username: safeUsername } };
   }
 
   async function fetchCloudProfile(session) {
@@ -190,63 +290,78 @@ const AuthService = (() => {
         null,
         session.token
       ).catch(() => []);
-      return rows[0] || null;
+      if (!rows[0]) return null;
+      return {
+        ...rows[0],
+        username: sanitizeUsername(rows[0].username, session.email || "")
+      };
     }
 
     const accounts = loadLocalAccounts();
     return accounts[session.email] || null;
   }
 
-  async function fetchTopLeaderboard(session, limit = 100) {
+  async function fetchLeaderboardEntries(session) {
+    let rawList = [];
+
     if (session && session.mode === "supabase" && hasSupabaseConfig() && session.token) {
       const rows = await supabaseRequest(
-        `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=${limit}`,
+        `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
         "GET",
         null,
         session.token
       ).catch(() => []);
 
       if (Array.isArray(rows)) {
-        return rows.map((r) => ({
-          id: r.id || "",
-          username: r.username ?? "",
-          elo: typeof r.elo === "number" ? r.elo : ""
-        }));
+        rawList = rows.map((r) => {
+          const hasBadName = typeof r.username === "string" && containsProfanityOrSlur(r.username);
+          return {
+            id: r.id || "",
+            username: hasBadName ? "" : (r.username ? sanitizeUsername(r.username, "") : ""),
+            elo: typeof r.elo === "number" && Number.isFinite(r.elo) ? clampElo(r.elo) : ""
+          };
+        });
+      }
+    } else {
+      const accounts = loadLocalAccounts();
+      rawList = Object.values(accounts).map((acc, idx) => {
+        const hasBadName = typeof acc.username === "string" && containsProfanityOrSlur(acc.username);
+        return {
+          id: acc.email || `local_${idx}`,
+          username: hasBadName ? "" : (acc.username ? sanitizeUsername(acc.username, acc.email || "") : ""),
+          elo: typeof acc.elo === "number" && Number.isFinite(acc.elo) ? clampElo(acc.elo) : ""
+        };
+      });
+
+      if (session && session.email && !rawList.some((x) => x.id === session.email)) {
+        const parsed = parseInt(localStorage.getItem("eloforge_rating"), 10);
+        rawList.push({
+          id: session.email,
+          username: session.username ? sanitizeUsername(session.username, session.email) : "",
+          elo: Number.isFinite(parsed) ? clampElo(parsed) : ""
+        });
       }
     }
 
-    const accounts = loadLocalAccounts();
-    const list = Object.values(accounts).map((acc, idx) => ({
-      id: acc.email || `local_${idx}`,
-      username: acc.username ?? "",
-      elo: typeof acc.elo === "number" ? acc.elo : ""
-    }));
-
-    if (session && session.email && !list.some((x) => x.id === session.email)) {
-      list.push({
-        id: session.email,
-        username: session.username ?? "",
-        elo: parseInt(localStorage.getItem("eloforge_rating"), 10) || ""
-      });
-    }
-
-    list.sort((a, b) => {
+    rawList.sort((a, b) => {
       const aNum = typeof a.elo === "number" ? a.elo : -Infinity;
       const bNum = typeof b.elo === "number" ? b.elo : -Infinity;
       return bNum - aNum;
     });
 
-    return list.slice(0, limit);
+    return rawList;
   }
 
   async function syncProgress(session, progressData) {
     if (!session) return;
+    const safeElo = clampElo(progressData.elo, 1000);
+
     if (session.mode === "supabase" && hasSupabaseConfig() && session.userId && session.token) {
       await supabaseRequest(
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}`,
         "PATCH",
         {
-          elo: progressData.elo,
+          elo: safeElo,
           solved_drills: progressData.solvedDrills,
           review_queue: progressData.reviewQueue,
           updated_at: new Date().toISOString()
@@ -260,7 +375,7 @@ const AuthService = (() => {
     if (accounts[session.email]) {
       accounts[session.email] = {
         ...accounts[session.email],
-        elo: progressData.elo,
+        elo: safeElo,
         solvedDrills: progressData.solvedDrills,
         reviewQueue: progressData.reviewQueue,
         updatedAt: Date.now()
@@ -275,11 +390,13 @@ const AuthService = (() => {
 
   return {
     hasSupabaseConfig,
+    sanitizeUsername,
+    containsProfanityOrSlur,
     getActiveSession,
     signUp,
     signIn,
     fetchCloudProfile,
-    fetchTopLeaderboard,
+    fetchLeaderboardEntries,
     syncProgress,
     signOut
   };
