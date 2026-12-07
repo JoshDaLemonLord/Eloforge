@@ -371,21 +371,25 @@ const AuthService = (() => {
     let rawList = [];
 
     if (hasSupabaseConfig() && session && session.mode === "supabase") {
-      const rows = await authedSupabaseRequest(
-        session,
-        `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
-        "GET"
-      ).catch(() => []);
+      try {
+        const rows = await authedSupabaseRequest(
+          session,
+          `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
+          "GET"
+        );
 
-      if (Array.isArray(rows)) {
-        rawList = rows.map((r) => {
-          const hasBadName = typeof r.username === "string" && containsProfanityOrSlur(r.username);
-          return {
-            id: r.id || "",
-            username: hasBadName ? "" : (r.username ? sanitizeUsername(r.username, "") : ""),
-            elo: typeof r.elo === "number" && Number.isFinite(r.elo) ? clampElo(r.elo) : ""
-          };
-        });
+        if (Array.isArray(rows)) {
+          rawList = rows.map((r) => {
+            const hasBadName = typeof r.username === "string" && containsProfanityOrSlur(r.username);
+            return {
+              id: r.id || "",
+              username: hasBadName ? "" : (r.username ? sanitizeUsername(r.username, "") : ""),
+              elo: typeof r.elo === "number" && Number.isFinite(r.elo) ? clampElo(r.elo) : ""
+            };
+          });
+        }
+      } catch (err) {
+        console.warn("Supabase leaderboard query fallback:", err);
       }
     }
 
