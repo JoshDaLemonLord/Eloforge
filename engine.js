@@ -1,31 +1,31 @@
-// Deep Elo-Calibrated Chess Engine:
-// Iterative Deepening, Aspiration Windows, PVS, Late Move Reductions (LMR),
-// TT Move Ordering, Killer + Countermove + History Heuristics, NMP & Quiescence Search
+// Fixed & Hardened Chess Engine:
+// Clean Alpha-Beta + Iterative Deepening + TT + Killer Moves + Quiescence,
+// Anti-Shuffle / Anti-Repetition Guard, and Principled Opening/Middlegame Play
 const ChessEngine = (() => {
   const PIECE_VALUES = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 20000 };
   const MATE_SCORE = 99999;
   const MAX_PLY = 24;
 
-  // Piece-square tables indexed from White's perspective (row 0 = rank 8, row 7 = rank 1)
+  // Piece-square tables from White's perspective (row 0 = rank 8, row 7 = rank 1)
   const PST = {
     p: [
       [  0,   0,   0,   0,   0,   0,   0,   0],
-      [ 60,  60,  60,  60,  60,  60,  60,  60],
-      [ 15,  18,  26,  36,  36,  26,  18,  15],
-      [  8,  10,  16,  28,  28,  16,  10,   8],
-      [  4,   6,  10,  22,  22,  10,   6,   4],
-      [  4,  -4,  -8,   5,   5,  -8,  -4,   4],
-      [  6,  10,  10, -18, -18,  10,  10,   6],
+      [ 55,  55,  55,  55,  55,  55,  55,  55],
+      [ 14,  16,  24,  34,  34,  24,  16,  14],
+      [  8,  10,  16,  26,  26,  16,  10,   8],
+      [  4,   6,  12,  22,  22,  12,   6,   4],
+      [  2,  -2,  -6,   6,   6,  -6,  -2,   2],
+      [  4,   8,   8, -14, -14,   8,   8,   4],
       [  0,   0,   0,   0,   0,   0,   0,   0]
     ],
     n: [
       [-50, -40, -30, -30, -30, -30, -40, -50],
-      [-40, -20,   0,   5,   5,   0, -20, -40],
-      [-30,   5,  14,  20,  20,  14,   5, -30],
-      [-30,   5,  16,  24,  24,  16,   5, -30],
-      [-30,   0,  16,  24,  24,  16,   0, -30],
-      [-30,   5,  12,  16,  16,  12,   5, -30],
-      [-40, -20,   0,   6,   6,   0, -20, -40],
+      [-40, -20,   0,   4,   4,   0, -20, -40],
+      [-30,   4,  14,  20,  20,  14,   4, -30],
+      [-30,   6,  16,  24,  24,  16,   6, -30],
+      [-30,   2,  16,  24,  24,  16,   2, -30],
+      [-30,   6,  12,  16,  16,  12,   6, -30],
+      [-40, -18,   0,   6,   6,   0, -18, -40],
       [-50, -40, -30, -30, -30, -30, -40, -50]
     ],
     b: [
@@ -46,7 +46,7 @@ const ChessEngine = (() => {
       [ -4,   0,   0,   0,   0,   0,   0,  -4],
       [ -4,   0,   0,   0,   0,   0,   0,  -4],
       [ -4,   0,   0,   0,   0,   0,   0,  -4],
-      [  0,   0,   3,   8,   8,   3,   0,   0]
+      [  0,   0,   4,   8,   8,   4,   0,   0]
     ],
     q: [
       [-20, -10, -10,  -5,  -5, -10, -10, -20],
@@ -65,8 +65,8 @@ const ChessEngine = (() => {
       [-30, -40, -40, -50, -50, -40, -40, -30],
       [-20, -30, -30, -40, -40, -30, -30, -20],
       [-10, -20, -20, -20, -20, -20, -20, -10],
-      [ 18,  18,   0,  -5,  -5,   0,  18,  18],
-      [ 24,  32,  14,  -5,  -5,  14,  32,  24]
+      [ 16,  16,   0,  -5,  -5,   0,  16,  16],
+      [ 22,  30,  14,  -5,  -5,  14,  30,  22]
     ],
     kEnd: [
       [-50, -40, -30, -20, -20, -30, -40, -50],
@@ -84,7 +84,6 @@ const ChessEngine = (() => {
   const transpositionTable = new Map();
   const killers = Array.from({ length: MAX_PLY + 2 }, () => [null, null]);
   const historyTable = new Map();
-  const counterMoves = new Map();
 
   let searchDeadline = 0;
   let searchTimedOut = false;
@@ -92,7 +91,6 @@ const ChessEngine = (() => {
   function clearTranspositionTable() {
     transpositionTable.clear();
     historyTable.clear();
-    counterMoves.clear();
     for (let p = 0; p < killers.length; p++) {
       killers[p][0] = null;
       killers[p][1] = null;
@@ -129,13 +127,7 @@ const ChessEngine = (() => {
     if (move.captured || move.promotion) return;
     const key = `${move.color}:${move.piece}:${move.to}`;
     const prev = historyTable.get(key) || 0;
-    historyTable.set(key, Math.min(25000, prev + depth * depth * 18));
-  }
-
-  function recordCounterMove(prevMove, replyMove) {
-    if (!prevMove || !replyMove || replyMove.captured || replyMove.promotion) return;
-    const key = `${prevMove.from}-${prevMove.to}`;
-    counterMoves.set(key, moveSig(replyMove));
+    historyTable.set(key, Math.min(25000, prev + depth * depth * 16));
   }
 
   function getHistoryScore(move) {
@@ -144,20 +136,20 @@ const ChessEngine = (() => {
   }
 
   function getEloProfile(elo) {
-    const clamped = Math.max(400, Math.min(2000, Number(elo) || 1000));
+    const clamped = Math.max(400, Math.min(2000, Number(elo) || 1200));
     if (clamped < 750) {
-      return { maxDepth: 1, qDepth: 1, blunderChance: 0.22, noiseCp: 130, timeMs: 80, useBook: false, useNmp: false, useLmr: false };
+      return { maxDepth: 2, qDepth: 2, blunderChance: 0.16, noiseCp: 85, timeMs: 140, useBook: false };
     }
     if (clamped < 1050) {
-      return { maxDepth: 2, qDepth: 2, blunderChance: 0.09, noiseCp: 50, timeMs: 160, useBook: true, useNmp: false, useLmr: false };
+      return { maxDepth: 3, qDepth: 3, blunderChance: 0.06, noiseCp: 40, timeMs: 250, useBook: true };
     }
     if (clamped < 1350) {
-      return { maxDepth: 3, qDepth: 3, blunderChance: 0.04, noiseCp: 28, timeMs: 320, useBook: true, useNmp: true, useLmr: false };
+      return { maxDepth: 4, qDepth: 4, blunderChance: 0.025, noiseCp: 20, timeMs: 450, useBook: true };
     }
     if (clamped < 1650) {
-      return { maxDepth: 4, qDepth: 4, blunderChance: 0.015, noiseCp: 12, timeMs: 700, useBook: true, useNmp: true, useLmr: true };
+      return { maxDepth: 4, qDepth: 5, blunderChance: 0.008, noiseCp: 8, timeMs: 800, useBook: true };
     }
-    return { maxDepth: 5, qDepth: 5, blunderChance: 0.002, noiseCp: 4, timeMs: 1250, useBook: true, useNmp: true, useLmr: true };
+    return { maxDepth: 5, qDepth: 6, blunderChance: 0.0, noiseCp: 2, timeMs: 1300, useBook: true };
   }
 
   function isEndgameBoard(board) {
@@ -173,6 +165,7 @@ const ChessEngine = (() => {
     return nonPawnMaterial <= 2600;
   }
 
+  // Returns evaluation in centipawns from White's perspective (+ = White better, - = Black better)
   function evaluateBoard(gameInstance, ply = 0) {
     if (!gameInstance || typeof gameInstance.board !== 'function') return 0;
     if (gameInstance.in_checkmate()) {
@@ -198,7 +191,6 @@ const ChessEngine = (() => {
       for (let c = 0; c < 8; c++) {
         const piece = board[r][c];
         if (!piece) continue;
-
         if (piece.type === 'k') {
           if (piece.color === 'w') wKingPos = { r, c };
           else bKingPos = { r, c };
@@ -295,7 +287,7 @@ const ChessEngine = (() => {
     return total;
   }
 
-  function scoreMoveHeuristic(move, ply = 0, ttBestSig = '', counterSig = '') {
+  function scoreMoveHeuristic(move, ply = 0, ttBestSig = '') {
     let score = 0;
     const sig = moveSig(move);
     if (ttBestSig && sig === ttBestSig) score += 100000;
@@ -309,35 +301,36 @@ const ChessEngine = (() => {
     if (move.san && move.san.includes('#')) {
       score += 90000;
     } else if (move.san && move.san.includes('+')) {
-      score += 260;
+      score += 240;
     }
 
     if (!move.captured && !move.promotion) {
       if (ply >= 0 && ply < killers.length) {
-        if (killers[ply][0] === sig) score += 8200;
-        else if (killers[ply][1] === sig) score += 7200;
+        if (killers[ply][0] === sig) score += 8000;
+        else if (killers[ply][1] === sig) score += 7000;
       }
-      if (counterSig && sig === counterSig) score += 6500;
       score += getHistoryScore(move);
     }
 
-    if (move.piece === 'p' && (move.to[1] === '4' || move.to[1] === '5' || move.to[1] === '6' || move.to[1] === '7')) {
-      score += 25;
+    // Encourage developing knights/bishops and central/active pawn moves
+    if (move.piece === 'n' || move.piece === 'b') {
+      if (['c3', 'f3', 'd2', 'e2', 'c6', 'f6', 'd7', 'e7', 'c4', 'f4', 'b5', 'g4', 'c5', 'f5'].includes(move.to)) {
+        score += 45;
+      }
     }
-    if ((move.piece === 'n' || move.piece === 'b') && (move.from[1] === '1' || move.from[1] === '8')) {
-      score += 20;
+    if (move.piece === 'p' && ['e4', 'd4', 'c4', 'e5', 'd5', 'c5'].includes(move.to)) {
+      score += 40;
     }
+
     return score;
   }
 
-  function getOrderedMoves(gameInstance, capturesOnly = false, ply = 0, ttBestSig = '', counterSig = '') {
+  function getOrderedMoves(gameInstance, capturesOnly = false, ply = 0, ttBestSig = '') {
     let moves = gameInstance.moves({ verbose: true });
     if (capturesOnly) {
       moves = moves.filter((m) => m.captured || m.promotion);
     }
-    return moves.sort(
-      (a, b) => scoreMoveHeuristic(b, ply, ttBestSig, counterSig) - scoreMoveHeuristic(a, ply, ttBestSig, counterSig)
-    );
+    return moves.sort((a, b) => scoreMoveHeuristic(b, ply, ttBestSig) - scoreMoveHeuristic(a, ply, ttBestSig));
   }
 
   function quiescence(gameInstance, qDepth, alpha, beta, isMaximizingWhite, ply = 0) {
@@ -381,34 +374,7 @@ const ChessEngine = (() => {
     }
   }
 
-  function canDoNullMove(gameInstance, depth, ply, allowNull, useNmp) {
-    if (!useNmp || !allowNull || depth < 3 || ply === 0) return false;
-    if (gameInstance.in_check()) return false;
-    const board = gameInstance.board();
-    let majorOrMinor = 0;
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
-        const p = board[r][c];
-        if (p && p.color === gameInstance.turn() && p.type !== 'p' && p.type !== 'k') {
-          majorOrMinor++;
-        }
-      }
-    }
-    return majorOrMinor >= 2;
-  }
-
-  function alphabeta(
-    gameInstance,
-    depth,
-    qDepth,
-    alpha,
-    beta,
-    isMaximizingWhite,
-    ply,
-    allowNull,
-    prevMove,
-    profile
-  ) {
+  function minimax(gameInstance, depth, qDepth, alpha, beta, isMaximizingWhite, ply = 0) {
     if ((ply & 7) === 0 && Date.now() >= searchDeadline) {
       searchTimedOut = true;
       return evaluateBoard(gameInstance, ply);
@@ -419,7 +385,7 @@ const ChessEngine = (() => {
     }
 
     const inCheck = gameInstance.in_check();
-    const effectiveDepth = inCheck && ply < 8 ? depth + 1 : depth;
+    const effectiveDepth = inCheck && ply < 6 ? depth + 1 : depth;
 
     if (effectiveDepth <= 0) {
       return quiescence(gameInstance, qDepth, alpha, beta, isMaximizingWhite, ply);
@@ -441,34 +407,7 @@ const ChessEngine = (() => {
       }
     }
 
-    if (canDoNullMove(gameInstance, effectiveDepth, ply, allowNull, profile.useNmp)) {
-      const fenParts = gameInstance.fen().trim().split(/\s+/);
-      fenParts[1] = fenParts[1] === 'w' ? 'b' : 'w';
-      fenParts[3] = '-';
-      const nullGame = new Chess();
-      if (nullGame.load(fenParts.join(' '))) {
-        const R = effectiveDepth >= 4 ? 2 : 1;
-        const nullScore = alphabeta(
-          nullGame,
-          effectiveDepth - 1 - R,
-          qDepth,
-          alpha,
-          beta,
-          !isMaximizingWhite,
-          ply + 1,
-          false,
-          null,
-          profile
-        );
-        if (!searchTimedOut) {
-          if (isMaximizingWhite && nullScore >= beta) return beta;
-          if (!isMaximizingWhite && nullScore <= alpha) return alpha;
-        }
-      }
-    }
-
-    const counterSig = prevMove ? (counterMoves.get(`${prevMove.from}-${prevMove.to}`) || '') : '';
-    const moves = getOrderedMoves(gameInstance, false, ply, ttBestSig, counterSig);
+    const moves = getOrderedMoves(gameInstance, false, ply, ttBestSig);
     if (moves.length === 0) {
       return evaluateBoard(gameInstance, ply);
     }
@@ -478,22 +417,9 @@ const ChessEngine = (() => {
 
     if (isMaximizingWhite) {
       bestScore = -Infinity;
-      for (let i = 0; i < moves.length; i++) {
-        const move = moves[i];
-        const isTacticalOrCheck = Boolean(move.captured || move.promotion || (move.san && move.san.includes('+')));
-        const canReduce = profile.useLmr && !inCheck && !isTacticalOrCheck && effectiveDepth >= 3 && ply >= 1 && i >= 4;
-
+      for (const move of moves) {
         gameInstance.move(move);
-        let ev;
-        if (i === 0) {
-          ev = alphabeta(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, false, ply + 1, true, move, profile);
-        } else {
-          const reducedDepth = canReduce ? Math.max(1, effectiveDepth - 2) : effectiveDepth - 1;
-          ev = alphabeta(gameInstance, reducedDepth, qDepth, alpha, alpha + 1, false, ply + 1, true, move, profile);
-          if (!searchTimedOut && ev > alpha && (canReduce || ev < beta)) {
-            ev = alphabeta(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, false, ply + 1, true, move, profile);
-          }
-        }
+        const ev = minimax(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, false, ply + 1);
         gameInstance.undo();
 
         if (searchTimedOut) break;
@@ -506,28 +432,14 @@ const ChessEngine = (() => {
         if (beta <= alpha) {
           recordKiller(ply, move);
           recordHistory(move, effectiveDepth);
-          recordCounterMove(prevMove, move);
           break;
         }
       }
     } else {
       bestScore = Infinity;
-      for (let i = 0; i < moves.length; i++) {
-        const move = moves[i];
-        const isTacticalOrCheck = Boolean(move.captured || move.promotion || (move.san && move.san.includes('+')));
-        const canReduce = profile.useLmr && !inCheck && !isTacticalOrCheck && effectiveDepth >= 3 && ply >= 1 && i >= 4;
-
+      for (const move of moves) {
         gameInstance.move(move);
-        let ev;
-        if (i === 0) {
-          ev = alphabeta(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, true, ply + 1, true, move, profile);
-        } else {
-          const reducedDepth = canReduce ? Math.max(1, effectiveDepth - 2) : effectiveDepth - 1;
-          ev = alphabeta(gameInstance, reducedDepth, qDepth, beta - 1, beta, true, ply + 1, true, move, profile);
-          if (!searchTimedOut && ev < beta && (canReduce || ev > alpha)) {
-            ev = alphabeta(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, true, ply + 1, true, move, profile);
-          }
-        }
+        const ev = minimax(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, true, ply + 1);
         gameInstance.undo();
 
         if (searchTimedOut) break;
@@ -540,7 +452,6 @@ const ChessEngine = (() => {
         if (beta <= alpha) {
           recordKiller(ply, move);
           recordHistory(move, effectiveDepth);
-          recordCounterMove(prevMove, move);
           break;
         }
       }
@@ -556,78 +467,88 @@ const ChessEngine = (() => {
     return bestScore;
   }
 
-  function collectRecentPositionKeys(gameInstance) {
-    const keys = new Set();
-    const history = typeof gameInstance.history === 'function'
-      ? gameInstance.history({ verbose: true })
-      : [];
-    if (!Array.isArray(history) || history.length === 0) {
-      return { keys, lastMove: null };
+  // Non-destructive history inspection: replays history on a scratch Chess instance
+  function inspectHistoryNonDestructive(gameInstance) {
+    const recentKeys = new Set();
+    let lastMove = null;
+    let prevOwnMove = null;
+
+    if (typeof gameInstance.history !== 'function' || typeof Chess !== 'function') {
+      return { recentKeys, lastMove, prevOwnMove };
     }
 
-    const lastMove = history[history.length - 1];
-    const stepsBack = Math.min(history.length, 8);
-    const undone = [];
-    for (let i = 0; i < stepsBack; i++) {
-      const m = gameInstance.undo();
-      if (!m) break;
-      undone.push(m);
-      keys.add(getPositionKey(gameInstance));
+    const verboseHistory = gameInstance.history({ verbose: true });
+    if (!Array.isArray(verboseHistory) || verboseHistory.length === 0) {
+      return { recentKeys, lastMove, prevOwnMove };
     }
-    for (let i = undone.length - 1; i >= 0; i--) {
-      gameInstance.move(undone[i]);
+
+    lastMove = verboseHistory[verboseHistory.length - 1];
+    const sideToMove = gameInstance.turn();
+    for (let i = verboseHistory.length - 1; i >= 0; i--) {
+      if (verboseHistory[i].color === sideToMove) {
+        prevOwnMove = verboseHistory[i];
+        break;
+      }
     }
-    return { keys, lastMove };
+
+    const scratch = new Chess();
+    for (let i = 0; i < verboseHistory.length; i++) {
+      scratch.move(verboseHistory[i]);
+      if (i >= verboseHistory.length - 8) {
+        recentKeys.add(getPositionKey(scratch));
+      }
+    }
+
+    return { recentKeys, lastMove, prevOwnMove };
   }
 
-  function scoreRootMovesAtDepth(gameInstance, moves, depth, isWhite, recentKeys, lastMove, profile, aspAlpha, aspBeta) {
+  // Produces a post-move FEN string without mutating the live gameInstance
+  function getPreviewKeyAfterMove(gameInstance, move) {
+    if (typeof Chess !== 'function' || typeof gameInstance.fen !== 'function') return '';
+    const scratch = new Chess();
+    if (!scratch.load(gameInstance.fen())) return '';
+    scratch.move(move);
+    return getPositionKey(scratch);
+  }
+
+  function scoreRootMovesAtDepth(gameInstance, moves, depth, qDepth, isWhite, recentKeys, prevOwnMove) {
     const ttEntry = transpositionTable.get(getPositionKey(gameInstance));
     const ttBestSig = ttEntry ? (ttEntry.bestMoveSig || '') : '';
-    const counterSig = lastMove ? (counterMoves.get(`${lastMove.from}-${lastMove.to}`) || '') : '';
-    const ordered = [...moves].sort(
-      (a, b) => scoreMoveHeuristic(b, 0, ttBestSig, counterSig) - scoreMoveHeuristic(a, 0, ttBestSig, counterSig)
-    );
+    const ordered = [...moves].sort((a, b) => scoreMoveHeuristic(b, 0, ttBestSig) - scoreMoveHeuristic(a, 0, ttBestSig));
 
     const scored = [];
-    let alpha = aspAlpha;
-    const beta = aspBeta;
+    let alpha = -Infinity;
+    const beta = Infinity;
 
     for (const move of ordered) {
       gameInstance.move(move);
-      const resultKey = getPositionKey(gameInstance);
-      const rawEval = alphabeta(
-        gameInstance,
-        depth - 1,
-        profile.qDepth,
-        alpha,
-        beta,
-        !isWhite,
-        1,
-        true,
-        move,
-        profile
-      );
+      const rawEval = minimax(gameInstance, depth - 1, qDepth, alpha, beta, !isWhite, 1);
       gameInstance.undo();
 
       if (searchTimedOut) break;
 
       let sideScore = isWhite ? rawEval : -rawEval;
+      const resultKey = getPreviewKeyAfterMove(gameInstance, move);
+      const repeatsRecent = Boolean(resultKey && recentKeys.has(resultKey));
 
-      const repeatsRecent = recentKeys.has(resultKey);
-      const isBackAndForth = Boolean(
-        lastMove &&
-        lastMove.color === move.color &&
-        lastMove.piece === move.piece &&
-        lastMove.from === move.to &&
-        lastMove.to === move.from &&
+      // Detect direct A -> B -> A shuffle with the same piece
+      const isShuffleBack = Boolean(
+        prevOwnMove &&
+        prevOwnMove.piece === move.piece &&
+        prevOwnMove.from === move.to &&
+        prevOwnMove.to === move.from &&
         !move.captured &&
         !move.promotion
       );
 
-      if (repeatsRecent && sideScore > -80) sideScore -= 170;
-      if (isBackAndForth && sideScore > -80) sideScore -= 120;
+      if (repeatsRecent && sideScore < 400) {
+        sideScore -= 240;
+      }
+      if (isShuffleBack && sideScore < 400) {
+        sideScore -= 180;
+      }
 
-      scored.push({ move, sideScore, repeatsRecent, isBackAndForth });
+      scored.push({ move, sideScore, repeatsRecent, isShuffleBack });
       if (sideScore > alpha) alpha = sideScore;
     }
 
@@ -642,54 +563,23 @@ const ChessEngine = (() => {
     if (moves.length === 1) return moves[0];
 
     const isWhite = gameInstance.turn() === 'w';
-    const { keys: recentKeys, lastMove } = collectRecentPositionKeys(gameInstance);
+    const { recentKeys, prevOwnMove } = inspectHistoryNonDestructive(gameInstance);
 
     searchDeadline = Date.now() + profile.timeMs;
     searchTimedOut = false;
 
     let bestScored = [];
-    let prevTopScore = null;
-
     for (let d = 1; d <= profile.maxDepth; d++) {
       if (d > 1 && Date.now() >= searchDeadline) break;
-
-      let aspAlpha = -Infinity;
-      let aspBeta = Infinity;
-      let window = 65;
-
-      if (d >= 3 && typeof prevTopScore === 'number' && Math.abs(prevTopScore) < 5000) {
-        aspAlpha = prevTopScore - window;
-        aspBeta = prevTopScore + window;
-      }
-
-      let iterationScored = [];
-      for (let attempt = 0; attempt < 3; attempt++) {
-        searchTimedOut = false;
-        iterationScored = scoreRootMovesAtDepth(
-          gameInstance,
-          moves,
-          d,
-          isWhite,
-          recentKeys,
-          lastMove,
-          profile,
-          aspAlpha,
-          aspBeta
-        );
-        if (searchTimedOut || iterationScored.length !== moves.length) break;
-
-        const sortedTry = [...iterationScored].sort((a, b) => b.sideScore - a.sideScore);
-        const topTry = sortedTry[0].sideScore;
-
-        if (aspAlpha === -Infinity || (topTry > aspAlpha && topTry < aspBeta)) {
-          prevTopScore = topTry;
-          break;
-        }
-        window *= 2.5;
-        aspAlpha = topTry - window;
-        aspBeta = topTry + window;
-      }
-
+      const iterationScored = scoreRootMovesAtDepth(
+        gameInstance,
+        moves,
+        d,
+        profile.qDepth,
+        isWhite,
+        recentKeys,
+        prevOwnMove
+      );
       if (iterationScored.length === moves.length) {
         bestScored = iterationScored;
       } else if (bestScored.length === 0 && iterationScored.length > 0) {
@@ -705,15 +595,15 @@ const ChessEngine = (() => {
     bestScored.sort((a, b) => b.sideScore - a.sideScore);
 
     if (Math.random() < profile.blunderChance && bestScored.length > 2) {
-      const nonRepetitive = bestScored.slice(1, Math.min(bestScored.length, 6))
-        .filter((item) => !item.repeatsRecent && !item.isBackAndForth);
-      const pool = nonRepetitive.length > 0 ? nonRepetitive : bestScored.slice(1, Math.min(bestScored.length, 5));
+      const nonShuffle = bestScored.slice(1, Math.min(bestScored.length, 5))
+        .filter((item) => !item.repeatsRecent && !item.isShuffleBack);
+      const pool = nonShuffle.length > 0 ? nonShuffle : bestScored.slice(1, Math.min(bestScored.length, 4));
       return pool[Math.floor(Math.random() * pool.length)].move;
     }
 
     const bestScore = bestScored[0].sideScore;
     const nearBest = bestScored.filter((item) => (bestScore - item.sideScore) <= profile.noiseCp);
-    const preferred = nearBest.filter((item) => !item.repeatsRecent && !item.isBackAndForth);
+    const preferred = nearBest.filter((item) => !item.repeatsRecent && !item.isShuffleBack);
     const candidates = preferred.length > 0 ? preferred : nearBest;
 
     const weights = candidates.map((_, idx) => Math.max(1, candidates.length - idx));
