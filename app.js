@@ -213,16 +213,30 @@ async function init() {
 }
 
 function applyCloudProfile(profile) {
-  if (typeof profile.elo === 'number') {
-    userRating = Math.max(100, Math.min(4000, Math.round(profile.elo)));
+  if (!profile || typeof profile !== 'object') return;
+
+  const rawElo = profile.elo !== undefined && profile.elo !== null ? Number(profile.elo) : NaN;
+  if (Number.isFinite(rawElo)) {
+    const cloudElo = Math.max(100, Math.min(4000, Math.round(rawElo)));
+    userRating = (cloudElo === 1000 && userRating > 1000) ? userRating : cloudElo;
     recordEloPoint(userRating);
   }
-  const solved = profile.solved_drills || profile.solvedDrills;
-  const review = profile.review_queue || profile.reviewQueue;
-  if (Array.isArray(solved)) solvedDrills = solved;
-  if (Array.isArray(review)) reviewQueue = review;
 
-  localStorage.setItem('eloforge_rating', userRating);
+  const solved = profile.solved_drills ?? profile.solvedDrills;
+  const review = profile.review_queue ?? profile.reviewQueue;
+  if (Array.isArray(solved) && solved.length > 0) {
+    solvedDrills = Array.from(new Set([...solvedDrills, ...solved]));
+  } else if (Array.isArray(solved) && solvedDrills.length === 0) {
+    solvedDrills = solved;
+  }
+
+  if (Array.isArray(review) && review.length > 0) {
+    reviewQueue = Array.from(new Set([...reviewQueue, ...review]));
+  } else if (Array.isArray(review) && reviewQueue.length === 0) {
+    reviewQueue = review;
+  }
+
+  localStorage.setItem('eloforge_rating', String(userRating));
   localStorage.setItem('eloforge_solved', JSON.stringify(solvedDrills));
   localStorage.setItem('eloforge_review', JSON.stringify(reviewQueue));
 }
@@ -230,7 +244,7 @@ function applyCloudProfile(profile) {
 async function persistUserProgress() {
   userRating = Math.max(100, Math.min(4000, Math.round(Number(userRating) || 1000)));
   recordEloPoint(userRating);
-  localStorage.setItem('eloforge_rating', userRating);
+  localStorage.setItem('eloforge_rating', String(userRating));
   localStorage.setItem('eloforge_solved', JSON.stringify(solvedDrills));
   localStorage.setItem('eloforge_review', JSON.stringify(reviewQueue));
 
@@ -427,9 +441,14 @@ async function handleAuthSubmit(e) {
     }
 
     activeSession = res.session;
-    if (!authIsRegisterMode && res.profile) {
+    if (res.profile) {
       applyCloudProfile(res.profile);
     }
+    const freshCloud = await AuthService.fetchCloudProfile(activeSession).catch(() => null);
+    if (freshCloud) {
+      applyCloudProfile(freshCloud);
+    }
+
     await persistUserProgress();
 
     ratingEl.textContent = userRating;
@@ -438,7 +457,7 @@ async function handleAuthSubmit(e) {
     updateMasteryUI();
     updateReviewBadge();
     if (currentMode === 'leaderboard') await renderLeaderboard();
-    msgEl.textContent = "Synced!";
+    msgEl.textContent = `Synced! Elo: ${userRating}`;
   } catch (err) {
     msgEl.textContent = err.message;
   }
