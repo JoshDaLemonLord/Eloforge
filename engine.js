@@ -1,4 +1,4 @@
-// Realistic Elo-Calibrated Chess Engine (400 to 1800+ Elo)
+// Realistic Elo-Calibrated Chess Engine with Quiescence Search (400 to 1800+ Elo)
 const ChessEngine = (() => {
   const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
 
@@ -78,18 +78,18 @@ const ChessEngine = (() => {
   function getEloProfile(elo) {
     const clamped = Math.max(400, Math.min(2000, Number(elo) || 1000));
     if (clamped < 750) {
-      return { depth: 1, blunderChance: 0.34, noiseCp: 220, useBook: false };
+      return { depth: 1, qDepth: 0, blunderChance: 0.34, noiseCp: 220, useBook: false };
     }
     if (clamped < 1050) {
-      return { depth: 1, blunderChance: 0.16, noiseCp: 110, useBook: true };
+      return { depth: 1, qDepth: 1, blunderChance: 0.16, noiseCp: 110, useBook: true };
     }
     if (clamped < 1350) {
-      return { depth: 2, blunderChance: 0.08, noiseCp: 65, useBook: true };
+      return { depth: 2, qDepth: 2, blunderChance: 0.08, noiseCp: 65, useBook: true };
     }
     if (clamped < 1650) {
-      return { depth: 2, blunderChance: 0.03, noiseCp: 25, useBook: true };
+      return { depth: 2, qDepth: 2, blunderChance: 0.03, noiseCp: 25, useBook: true };
     }
-    return { depth: 3, blunderChance: 0.01, noiseCp: 8, useBook: true };
+    return { depth: 3, qDepth: 2, blunderChance: 0.01, noiseCp: 8, useBook: true };
   }
 
   function evaluateBoard(gameInstance) {
@@ -134,8 +134,11 @@ const ChessEngine = (() => {
     return total;
   }
 
-  function getOrderedMoves(gameInstance) {
-    const moves = gameInstance.moves({ verbose: true });
+  function getOrderedMoves(gameInstance, capturesOnly = false) {
+    let moves = gameInstance.moves({ verbose: true });
+    if (capturesOnly) {
+      moves = moves.filter((m) => m.captured || m.promotion);
+    }
     return moves.sort((a, b) => {
       let scoreA = 0;
       let scoreB = 0;
@@ -149,12 +152,46 @@ const ChessEngine = (() => {
     });
   }
 
-  function minimax(gameInstance, depth, alpha, beta, isMaximizingWhite) {
-    if (depth <= 0 || gameInstance.game_over()) {
+  function quiescence(gameInstance, qDepth, alpha, beta, isMaximizingWhite) {
+    const standPat = evaluateBoard(gameInstance);
+    if (qDepth <= 0 || gameInstance.game_over()) return standPat;
+
+    if (isMaximizingWhite) {
+      if (standPat >= beta) return beta;
+      alpha = Math.max(alpha, standPat);
+      const captures = getOrderedMoves(gameInstance, true);
+      for (const move of captures) {
+        gameInstance.move(move);
+        const score = quiescence(gameInstance, qDepth - 1, alpha, beta, false);
+        gameInstance.undo();
+        alpha = Math.max(alpha, score);
+        if (beta <= alpha) break;
+      }
+      return alpha;
+    } else {
+      if (standPat <= alpha) return alpha;
+      beta = Math.min(beta, standPat);
+      const captures = getOrderedMoves(gameInstance, true);
+      for (const move of captures) {
+        gameInstance.move(move);
+        const score = quiescence(gameInstance, qDepth - 1, alpha, beta, true);
+        gameInstance.undo();
+        beta = Math.min(beta, score);
+        if (beta <= alpha) break;
+      }
+      return beta;
+    }
+  }
+
+  function minimax(gameInstance, depth, qDepth, alpha, beta, isMaximizingWhite) {
+    if (gameInstance.game_over()) {
       return evaluateBoard(gameInstance);
     }
+    if (depth <= 0) {
+      return quiescence(gameInstance, qDepth, alpha, beta, isMaximizingWhite);
+    }
 
-    const moves = getOrderedMoves(gameInstance);
+    const moves = getOrderedMoves(gameInstance, false);
     if (moves.length === 0) {
       return evaluateBoard(gameInstance);
     }
@@ -163,7 +200,7 @@ const ChessEngine = (() => {
       let maxEval = -Infinity;
       for (const move of moves) {
         gameInstance.move(move);
-        const ev = minimax(gameInstance, depth - 1, alpha, beta, false);
+        const ev = minimax(gameInstance, depth - 1, qDepth, alpha, beta, false);
         gameInstance.undo();
         maxEval = Math.max(maxEval, ev);
         alpha = Math.max(alpha, ev);
@@ -174,7 +211,7 @@ const ChessEngine = (() => {
       let minEval = Infinity;
       for (const move of moves) {
         gameInstance.move(move);
-        const ev = minimax(gameInstance, depth - 1, alpha, beta, true);
+        const ev = minimax(gameInstance, depth - 1, qDepth, alpha, beta, true);
         gameInstance.undo();
         minEval = Math.min(minEval, ev);
         beta = Math.min(beta, ev);
@@ -187,7 +224,7 @@ const ChessEngine = (() => {
   function findMoveForElo(gameInstance, targetElo) {
     if (!gameInstance) return null;
     const profile = getEloProfile(targetElo);
-    const moves = getOrderedMoves(gameInstance);
+    const moves = getOrderedMoves(gameInstance, false);
     if (moves.length === 0) return null;
 
     const isWhite = gameInstance.turn() === 'w';
@@ -196,7 +233,7 @@ const ChessEngine = (() => {
 
     for (const move of moves) {
       gameInstance.move(move);
-      const rawEval = minimax(gameInstance, searchDepth - 1, -Infinity, Infinity, !isWhite);
+      const rawEval = minimax(gameInstance, searchDepth - 1, profile.qDepth, -Infinity, Infinity, !isWhite);
       gameInstance.undo();
       const sideScore = isWhite ? rawEval : -rawEval;
       scored.push({ move, sideScore });
