@@ -193,17 +193,25 @@ async function init() {
     userRating = savedRating;
   }
 
+  if (window.AuthService) {
+    activeSession = AuthService.getActiveSession();
+    if (activeSession) {
+      try {
+        activeSession.username = AuthService.sanitizeUsername(activeSession.username, activeSession.email || "");
+      } catch {
+        // Keep existing username if already sanitized
+      }
+      updateAccountUI();
+    }
+  }
+
   renderBoard();
 
   try {
-    if (window.AuthService) {
-      activeSession = AuthService.getActiveSession();
-      if (activeSession) {
-        activeSession.username = AuthService.sanitizeUsername(activeSession.username, activeSession.email || "");
-        const cloudProfile = await AuthService.fetchCloudProfile(activeSession);
-        if (cloudProfile && cloudProfile.elo !== undefined && cloudProfile.elo !== null) {
-          applyCloudProfile(cloudProfile);
-        }
+    if (window.AuthService && activeSession) {
+      const cloudProfile = await AuthService.fetchCloudProfile(activeSession);
+      if (cloudProfile && cloudProfile.elo !== undefined && cloudProfile.elo !== null) {
+        applyCloudProfile(cloudProfile);
       }
     }
   } catch (err) {
@@ -487,11 +495,11 @@ function updateAccountUI() {
   renderEloSparkline();
 
   if (activeSession) {
-    labelEl.textContent = activeSession.username;
+    labelEl.textContent = activeSession.username || activeSession.email || "Account";
     loggedOutBox.classList.add('hidden');
     loggedInBox.classList.remove('hidden');
-    document.getElementById('profile-username').textContent = activeSession.username;
-    document.getElementById('profile-email').textContent = activeSession.email;
+    document.getElementById('profile-username').textContent = activeSession.username || "";
+    document.getElementById('profile-email').textContent = activeSession.email || "";
     document.getElementById('profile-sync-mode').textContent = (window.AuthService && AuthService.hasSupabaseConfig())
       ? "Cloud Backend: Supabase Active"
       : "Storage Mode: Local Account Store";
