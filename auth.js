@@ -364,11 +364,8 @@ const AuthService = (() => {
   async function fetchCloudProfile(session) {
     if (!session) return null;
     if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
-      if (session.refreshToken) {
-        const refreshed = await refreshSupabaseSession(session);
-        if (refreshed) Object.assign(session, refreshed);
-      }
-
+      // Do not rotate the refresh token on every page load. Try the persisted access
+      // token first; authedSupabaseRequest refreshes it only if Supabase rejects it.
       const rows = await authedSupabaseRequest(
         session,
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}&select=*`,
