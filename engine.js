@@ -76,7 +76,7 @@ const ChessEngine = (() => {
   };
 
   function getEloProfile(elo) {
-    const clamped = Math.max(400, Math.min(2000, elo));
+    const clamped = Math.max(400, Math.min(2000, Number(elo) || 1000));
     if (clamped < 750) {
       return { depth: 1, blunderChance: 0.34, noiseCp: 220, useBook: false };
     }
@@ -93,10 +93,11 @@ const ChessEngine = (() => {
   }
 
   function evaluateBoard(gameInstance) {
+    if (!gameInstance || typeof gameInstance.board !== "function") return 0;
     if (gameInstance.in_checkmate()) {
       return gameInstance.turn() === 'w' ? -99999 : 99999;
     }
-    if (gameInstance.in_draw() || gameInstance.in_stalemate()) {
+    if (gameInstance.in_draw() || gameInstance.in_stalemate() || gameInstance.in_threefold_repetition()) {
       return 0;
     }
 
@@ -149,11 +150,15 @@ const ChessEngine = (() => {
   }
 
   function minimax(gameInstance, depth, alpha, beta, isMaximizingWhite) {
-    if (depth === 0 || gameInstance.game_over()) {
+    if (depth <= 0 || gameInstance.game_over()) {
       return evaluateBoard(gameInstance);
     }
 
     const moves = getOrderedMoves(gameInstance);
+    if (moves.length === 0) {
+      return evaluateBoard(gameInstance);
+    }
+
     if (isMaximizingWhite) {
       let maxEval = -Infinity;
       for (const move of moves) {
@@ -180,16 +185,18 @@ const ChessEngine = (() => {
   }
 
   function findMoveForElo(gameInstance, targetElo) {
+    if (!gameInstance) return null;
     const profile = getEloProfile(targetElo);
     const moves = getOrderedMoves(gameInstance);
     if (moves.length === 0) return null;
 
     const isWhite = gameInstance.turn() === 'w';
     const scored = [];
+    const searchDepth = Math.max(1, profile.depth);
 
     for (const move of moves) {
       gameInstance.move(move);
-      const rawEval = minimax(gameInstance, Math.max(0, profile.depth - 1), -Infinity, Infinity, !isWhite);
+      const rawEval = minimax(gameInstance, searchDepth - 1, -Infinity, Infinity, !isWhite);
       gameInstance.undo();
       const sideScore = isWhite ? rawEval : -rawEval;
       scored.push({ move, sideScore });
