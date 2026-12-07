@@ -107,7 +107,7 @@ const AuthService = (() => {
     try {
       localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
     } catch {
-      // Ignore storage quota/sandbox restrictions
+      // Ignore storage restrictions
     }
   }
 
