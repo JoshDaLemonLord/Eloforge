@@ -29,6 +29,12 @@ const AuthService = (() => {
     return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
+  // Compile the fixed term list once; username checks run repeatedly during leaderboard mapping.
+  const BLOCKED_PATTERNS = BLOCKED_TERMS
+    .map((term) => term.toLowerCase().trim())
+    .filter(Boolean)
+    .map((term) => new RegExp(`(?:^|[^a-z0-9])${escapeRegex(term)}(?:$|[^a-z0-9])`, "i"));
+
   function normalizeForFilter(input) {
     if (!input || typeof input !== "string") return "";
     let text = input.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -47,12 +53,7 @@ const AuthService = (() => {
   function containsProfanityOrSlur(rawText) {
     const normalized = normalizeForFilter(rawText);
     if (!normalized) return false;
-    return BLOCKED_TERMS.some((term) => {
-      const cleanTerm = term.toLowerCase().trim();
-      if (!cleanTerm) return false;
-      const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(cleanTerm)}(?:$|[^a-z0-9])`, "i");
-      return pattern.test(normalized);
-    });
+    return BLOCKED_PATTERNS.some((pattern) => pattern.test(normalized));
   }
 
   function sanitizeUsername(rawName, fallbackEmail = "") {
