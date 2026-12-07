@@ -1,6 +1,6 @@
-// Evolved Elo-Calibrated Chess Engine:
-// Iterative Deepening, TT Best-Move Ordering, Killer + History Heuristics,
-// Null Move Pruning, Check Extensions, Mate-Distance Scoring & Quiescence Search
+// Deep Elo-Calibrated Chess Engine:
+// Iterative Deepening, Aspiration Windows, PVS, Late Move Reductions (LMR),
+// TT Move Ordering, Killer + Countermove + History Heuristics, NMP & Quiescence Search
 const ChessEngine = (() => {
   const PIECE_VALUES = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 20000 };
   const MATE_SCORE = 99999;
@@ -80,14 +80,11 @@ const ChessEngine = (() => {
     ]
   };
 
-  const TT_MAX_SIZE = 45000;
+  const TT_MAX_SIZE = 50000;
   const transpositionTable = new Map();
-
-  // Killer moves: [ply][slot 0..1] -> move signature ("from-to")
   const killers = Array.from({ length: MAX_PLY + 2 }, () => [null, null]);
-
-  // History heuristic: key "color:piece:to" -> score
   const historyTable = new Map();
+  const counterMoves = new Map();
 
   let searchDeadline = 0;
   let searchTimedOut = false;
@@ -95,6 +92,7 @@ const ChessEngine = (() => {
   function clearTranspositionTable() {
     transpositionTable.clear();
     historyTable.clear();
+    counterMoves.clear();
     for (let p = 0; p < killers.length; p++) {
       killers[p][0] = null;
       killers[p][1] = null;
@@ -131,8 +129,13 @@ const ChessEngine = (() => {
     if (move.captured || move.promotion) return;
     const key = `${move.color}:${move.piece}:${move.to}`;
     const prev = historyTable.get(key) || 0;
-    const next = Math.min(25000, prev + depth * depth * 16);
-    historyTable.set(key, next);
+    historyTable.set(key, Math.min(25000, prev + depth * depth * 18));
+  }
+
+  function recordCounterMove(prevMove, replyMove) {
+    if (!prevMove || !replyMove || replyMove.captured || replyMove.promotion) return;
+    const key = `${prevMove.from}-${prevMove.to}`;
+    counterMoves.set(key, moveSig(replyMove));
   }
 
   function getHistoryScore(move) {
@@ -143,18 +146,18 @@ const ChessEngine = (() => {
   function getEloProfile(elo) {
     const clamped = Math.max(400, Math.min(2000, Number(elo) || 1000));
     if (clamped < 750) {
-      return { maxDepth: 1, qDepth: 1, blunderChance: 0.22, noiseCp: 130, timeMs: 80, useBook: false, useNmp: false };
+      return { maxDepth: 1, qDepth: 1, blunderChance: 0.22, noiseCp: 130, timeMs: 80, useBook: false, useNmp: false, useLmr: false };
     }
     if (clamped < 1050) {
-      return { maxDepth: 2, qDepth: 2, blunderChance: 0.09, noiseCp: 50, timeMs: 160, useBook: true, useNmp: false };
+      return { maxDepth: 2, qDepth: 2, blunderChance: 0.09, noiseCp: 50, timeMs: 160, useBook: true, useNmp: false, useLmr: false };
     }
     if (clamped < 1350) {
-      return { maxDepth: 3, qDepth: 3, blunderChance: 0.04, noiseCp: 28, timeMs: 320, useBook: true, useNmp: true };
+      return { maxDepth: 3, qDepth: 3, blunderChance: 0.04, noiseCp: 28, timeMs: 320, useBook: true, useNmp: true, useLmr: false };
     }
     if (clamped < 1650) {
-      return { maxDepth: 4, qDepth: 4, blunderChance: 0.015, noiseCp: 12, timeMs: 650, useBook: true, useNmp: true };
+      return { maxDepth: 4, qDepth: 4, blunderChance: 0.015, noiseCp: 12, timeMs: 700, useBook: true, useNmp: true, useLmr: true };
     }
-    return { maxDepth: 4, qDepth: 5, blunderChance: 0.002, noiseCp: 4, timeMs: 1100, useBook: true, useNmp: true };
+    return { maxDepth: 5, qDepth: 5, blunderChance: 0.002, noiseCp: 4, timeMs: 1250, useBook: true, useNmp: true, useLmr: true };
   }
 
   function isEndgameBoard(board) {
@@ -222,20 +225,21 @@ const ChessEngine = (() => {
         const table = piece.type === 'k' ? (endgame ? PST.kEnd : PST.kMid) : PST[piece.type];
         let score = PIECE_VALUES[piece.type] + table[rowIdx][c];
 
-        // Doubled & isolated pawn evaluation
         if (piece.type === 'p') {
-          if (pawnFiles[piece.color][c] > 1) {
-            score -= 14;
-          }
+          if (pawnFiles[piece.color][c] > 1) score -= 14;
           const hasNeighbor =
             (c > 0 && pawnFiles[piece.color][c - 1] > 0) ||
             (c < 7 && pawnFiles[piece.color][c + 1] > 0);
-          if (!hasNeighbor) {
-            score -= 14;
-          }
+          if (!hasNeighbor) score -= 14;
         }
 
-        // King pawn shield in middlegame
+        if (piece.type === 'r') {
+          const ownPawnsOnFile = pawnFiles[piece.color][c];
+          const enemyPawnsOnFile = pawnFiles[isWhite ? 'b' : 'w'][c];
+          if (ownPawnsOnFile === 0 && enemyPawnsOnFile === 0) score += 18;
+          else if (ownPawnsOnFile === 0) score += 9;
+        }
+
         if (!endgame && piece.type === 'k') {
           const shieldRow = isWhite ? r - 1 : r + 1;
           if (shieldRow >= 0 && shieldRow < 8) {
@@ -255,7 +259,6 @@ const ChessEngine = (() => {
       }
     }
 
-    // Passed pawn bonus (scales with advancement)
     for (const pp of passedPawns) {
       const enemyColor = pp.color === 'w' ? 'b' : 'w';
       const adv = pp.color === 'w' ? (6 - pp.r) : (pp.r - 1);
@@ -280,7 +283,6 @@ const ChessEngine = (() => {
       }
     }
 
-    // Endgame king proximity to passed/central squares
     if (endgame && wKingPos && bKingPos) {
       const wCenterDist = Math.abs(wKingPos.r - 3.5) + Math.abs(wKingPos.c - 3.5);
       const bCenterDist = Math.abs(bKingPos.r - 3.5) + Math.abs(bKingPos.c - 3.5);
@@ -293,15 +295,12 @@ const ChessEngine = (() => {
     return total;
   }
 
-  function scoreMoveHeuristic(move, ply = 0, ttBestSig = '') {
+  function scoreMoveHeuristic(move, ply = 0, ttBestSig = '', counterSig = '') {
     let score = 0;
     const sig = moveSig(move);
-    if (ttBestSig && sig === ttBestSig) {
-      score += 100000;
-    }
+    if (ttBestSig && sig === ttBestSig) score += 100000;
 
     if (move.captured) {
-      // MVV-LVA: prioritize capturing high-value pieces with low-value pieces
       score += 12000 + (10 * PIECE_VALUES[move.captured] - PIECE_VALUES[move.piece]);
     }
     if (move.promotion) {
@@ -310,14 +309,15 @@ const ChessEngine = (() => {
     if (move.san && move.san.includes('#')) {
       score += 90000;
     } else if (move.san && move.san.includes('+')) {
-      score += 250;
+      score += 260;
     }
 
     if (!move.captured && !move.promotion) {
       if (ply >= 0 && ply < killers.length) {
-        if (killers[ply][0] === sig) score += 8000;
-        else if (killers[ply][1] === sig) score += 7000;
+        if (killers[ply][0] === sig) score += 8200;
+        else if (killers[ply][1] === sig) score += 7200;
       }
+      if (counterSig && sig === counterSig) score += 6500;
       score += getHistoryScore(move);
     }
 
@@ -330,12 +330,14 @@ const ChessEngine = (() => {
     return score;
   }
 
-  function getOrderedMoves(gameInstance, capturesOnly = false, ply = 0, ttBestSig = '') {
+  function getOrderedMoves(gameInstance, capturesOnly = false, ply = 0, ttBestSig = '', counterSig = '') {
     let moves = gameInstance.moves({ verbose: true });
     if (capturesOnly) {
       moves = moves.filter((m) => m.captured || m.promotion);
     }
-    return moves.sort((a, b) => scoreMoveHeuristic(b, ply, ttBestSig) - scoreMoveHeuristic(a, ply, ttBestSig));
+    return moves.sort(
+      (a, b) => scoreMoveHeuristic(b, ply, ttBestSig, counterSig) - scoreMoveHeuristic(a, ply, ttBestSig, counterSig)
+    );
   }
 
   function quiescence(gameInstance, qDepth, alpha, beta, isMaximizingWhite, ply = 0) {
@@ -379,8 +381,8 @@ const ChessEngine = (() => {
     }
   }
 
-  function canDoNullMove(gameInstance, depth, ply, allowNull) {
-    if (!allowNull || depth < 3 || ply === 0) return false;
+  function canDoNullMove(gameInstance, depth, ply, allowNull, useNmp) {
+    if (!useNmp || !allowNull || depth < 3 || ply === 0) return false;
     if (gameInstance.in_check()) return false;
     const board = gameInstance.board();
     let majorOrMinor = 0;
@@ -395,7 +397,18 @@ const ChessEngine = (() => {
     return majorOrMinor >= 2;
   }
 
-  function minimax(gameInstance, depth, qDepth, alpha, beta, isMaximizingWhite, ply = 0, allowNull = true) {
+  function alphabeta(
+    gameInstance,
+    depth,
+    qDepth,
+    alpha,
+    beta,
+    isMaximizingWhite,
+    ply,
+    allowNull,
+    prevMove,
+    profile
+  ) {
     if ((ply & 7) === 0 && Date.now() >= searchDeadline) {
       searchTimedOut = true;
       return evaluateBoard(gameInstance, ply);
@@ -428,16 +441,14 @@ const ChessEngine = (() => {
       }
     }
 
-    // Null Move Pruning
-    if (canDoNullMove(gameInstance, effectiveDepth, ply, allowNull)) {
+    if (canDoNullMove(gameInstance, effectiveDepth, ply, allowNull, profile.useNmp)) {
       const fenParts = gameInstance.fen().trim().split(/\s+/);
       fenParts[1] = fenParts[1] === 'w' ? 'b' : 'w';
       fenParts[3] = '-';
-      const nullFen = fenParts.join(' ');
       const nullGame = new Chess();
-      if (nullGame.load(nullFen)) {
+      if (nullGame.load(fenParts.join(' '))) {
         const R = effectiveDepth >= 4 ? 2 : 1;
-        const nullScore = minimax(
+        const nullScore = alphabeta(
           nullGame,
           effectiveDepth - 1 - R,
           qDepth,
@@ -445,7 +456,9 @@ const ChessEngine = (() => {
           beta,
           !isMaximizingWhite,
           ply + 1,
-          false
+          false,
+          null,
+          profile
         );
         if (!searchTimedOut) {
           if (isMaximizingWhite && nullScore >= beta) return beta;
@@ -454,7 +467,8 @@ const ChessEngine = (() => {
       }
     }
 
-    const moves = getOrderedMoves(gameInstance, false, ply, ttBestSig);
+    const counterSig = prevMove ? (counterMoves.get(`${prevMove.from}-${prevMove.to}`) || '') : '';
+    const moves = getOrderedMoves(gameInstance, false, ply, ttBestSig, counterSig);
     if (moves.length === 0) {
       return evaluateBoard(gameInstance, ply);
     }
@@ -464,9 +478,22 @@ const ChessEngine = (() => {
 
     if (isMaximizingWhite) {
       bestScore = -Infinity;
-      for (const move of moves) {
+      for (let i = 0; i < moves.length; i++) {
+        const move = moves[i];
+        const isTacticalOrCheck = Boolean(move.captured || move.promotion || (move.san && move.san.includes('+')));
+        const canReduce = profile.useLmr && !inCheck && !isTacticalOrCheck && effectiveDepth >= 3 && ply >= 1 && i >= 4;
+
         gameInstance.move(move);
-        const ev = minimax(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, false, ply + 1, true);
+        let ev;
+        if (i === 0) {
+          ev = alphabeta(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, false, ply + 1, true, move, profile);
+        } else {
+          const reducedDepth = canReduce ? Math.max(1, effectiveDepth - 2) : effectiveDepth - 1;
+          ev = alphabeta(gameInstance, reducedDepth, qDepth, alpha, alpha + 1, false, ply + 1, true, move, profile);
+          if (!searchTimedOut && ev > alpha && (canReduce || ev < beta)) {
+            ev = alphabeta(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, false, ply + 1, true, move, profile);
+          }
+        }
         gameInstance.undo();
 
         if (searchTimedOut) break;
@@ -479,14 +506,28 @@ const ChessEngine = (() => {
         if (beta <= alpha) {
           recordKiller(ply, move);
           recordHistory(move, effectiveDepth);
+          recordCounterMove(prevMove, move);
           break;
         }
       }
     } else {
       bestScore = Infinity;
-      for (const move of moves) {
+      for (let i = 0; i < moves.length; i++) {
+        const move = moves[i];
+        const isTacticalOrCheck = Boolean(move.captured || move.promotion || (move.san && move.san.includes('+')));
+        const canReduce = profile.useLmr && !inCheck && !isTacticalOrCheck && effectiveDepth >= 3 && ply >= 1 && i >= 4;
+
         gameInstance.move(move);
-        const ev = minimax(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, true, ply + 1, true);
+        let ev;
+        if (i === 0) {
+          ev = alphabeta(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, true, ply + 1, true, move, profile);
+        } else {
+          const reducedDepth = canReduce ? Math.max(1, effectiveDepth - 2) : effectiveDepth - 1;
+          ev = alphabeta(gameInstance, reducedDepth, qDepth, beta - 1, beta, true, ply + 1, true, move, profile);
+          if (!searchTimedOut && ev < beta && (canReduce || ev > alpha)) {
+            ev = alphabeta(gameInstance, effectiveDepth - 1, qDepth, alpha, beta, true, ply + 1, true, move, profile);
+          }
+        }
         gameInstance.undo();
 
         if (searchTimedOut) break;
@@ -499,6 +540,7 @@ const ChessEngine = (() => {
         if (beta <= alpha) {
           recordKiller(ply, move);
           recordHistory(move, effectiveDepth);
+          recordCounterMove(prevMove, move);
           break;
         }
       }
@@ -538,21 +580,33 @@ const ChessEngine = (() => {
     return { keys, lastMove };
   }
 
-  function scoreRootMovesAtDepth(gameInstance, moves, depth, qDepth, isWhite, recentKeys, lastMove) {
+  function scoreRootMovesAtDepth(gameInstance, moves, depth, isWhite, recentKeys, lastMove, profile, aspAlpha, aspBeta) {
     const ttEntry = transpositionTable.get(getPositionKey(gameInstance));
     const ttBestSig = ttEntry ? (ttEntry.bestMoveSig || '') : '';
+    const counterSig = lastMove ? (counterMoves.get(`${lastMove.from}-${lastMove.to}`) || '') : '';
     const ordered = [...moves].sort(
-      (a, b) => scoreMoveHeuristic(b, 0, ttBestSig) - scoreMoveHeuristic(a, 0, ttBestSig)
+      (a, b) => scoreMoveHeuristic(b, 0, ttBestSig, counterSig) - scoreMoveHeuristic(a, 0, ttBestSig, counterSig)
     );
 
     const scored = [];
-    let alpha = -Infinity;
-    const beta = Infinity;
+    let alpha = aspAlpha;
+    const beta = aspBeta;
 
     for (const move of ordered) {
       gameInstance.move(move);
       const resultKey = getPositionKey(gameInstance);
-      const rawEval = minimax(gameInstance, depth - 1, qDepth, alpha, beta, !isWhite, 1, true);
+      const rawEval = alphabeta(
+        gameInstance,
+        depth - 1,
+        profile.qDepth,
+        alpha,
+        beta,
+        !isWhite,
+        1,
+        true,
+        move,
+        profile
+      );
       gameInstance.undo();
 
       if (searchTimedOut) break;
@@ -570,12 +624,8 @@ const ChessEngine = (() => {
         !move.promotion
       );
 
-      if (repeatsRecent && sideScore > -80) {
-        sideScore -= 170;
-      }
-      if (isBackAndForth && sideScore > -80) {
-        sideScore -= 120;
-      }
+      if (repeatsRecent && sideScore > -80) sideScore -= 170;
+      if (isBackAndForth && sideScore > -80) sideScore -= 120;
 
       scored.push({ move, sideScore, repeatsRecent, isBackAndForth });
       if (sideScore > alpha) alpha = sideScore;
@@ -598,17 +648,48 @@ const ChessEngine = (() => {
     searchTimedOut = false;
 
     let bestScored = [];
+    let prevTopScore = null;
+
     for (let d = 1; d <= profile.maxDepth; d++) {
       if (d > 1 && Date.now() >= searchDeadline) break;
-      const iterationScored = scoreRootMovesAtDepth(
-        gameInstance,
-        moves,
-        d,
-        profile.qDepth,
-        isWhite,
-        recentKeys,
-        lastMove
-      );
+
+      let aspAlpha = -Infinity;
+      let aspBeta = Infinity;
+      let window = 65;
+
+      if (d >= 3 && typeof prevTopScore === 'number' && Math.abs(prevTopScore) < 5000) {
+        aspAlpha = prevTopScore - window;
+        aspBeta = prevTopScore + window;
+      }
+
+      let iterationScored = [];
+      for (let attempt = 0; attempt < 3; attempt++) {
+        searchTimedOut = false;
+        iterationScored = scoreRootMovesAtDepth(
+          gameInstance,
+          moves,
+          d,
+          isWhite,
+          recentKeys,
+          lastMove,
+          profile,
+          aspAlpha,
+          aspBeta
+        );
+        if (searchTimedOut || iterationScored.length !== moves.length) break;
+
+        const sortedTry = [...iterationScored].sort((a, b) => b.sideScore - a.sideScore);
+        const topTry = sortedTry[0].sideScore;
+
+        if (aspAlpha === -Infinity || (topTry > aspAlpha && topTry < aspBeta)) {
+          prevTopScore = topTry;
+          break;
+        }
+        window *= 2.5;
+        aspAlpha = topTry - window;
+        aspBeta = topTry + window;
+      }
+
       if (iterationScored.length === moves.length) {
         bestScored = iterationScored;
       } else if (bestScored.length === 0 && iterationScored.length > 0) {
