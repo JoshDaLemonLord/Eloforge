@@ -1,13 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" translate="no">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="google" content="notranslate">
   <title>EloForge — Precision Chess Training & 1800 Academy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body class="theme-classic">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -27,6 +28,12 @@
     </div>
 
     <div class="header-right">
+      <select id="app-theme-select" class="theme-select" title="Choose App & Board Theme" aria-label="Choose App & Board Theme">
+        <option value="classic" selected>Classic Dark</option>
+        <option value="emerald">Emerald Tournament</option>
+        <option value="slate">Midnight Slate</option>
+        <option value="solar">Solar Daylight</option>
+      </select>
       <button id="btn-sound" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
       <button id="btn-account" class="account-btn" title="Sign in to sync Elo across devices">
         <span class="account-dot"></span>
@@ -117,7 +124,7 @@
             </select>
           </div>
 
-          <div class="control-group">
+          <div class="control-group full-width">
             <label for="bot-skill-override">Bot Elo Target</label>
             <select id="bot-skill-override">
               <option value="auto" selected>Auto-Match My Elo</option>
@@ -126,15 +133,6 @@
               <option value="1350">Club Intermediate (~1350 Elo)</option>
               <option value="1600">Strong Club (~1600 Elo)</option>
               <option value="1800">1800 Elo Target Bot</option>
-            </select>
-          </div>
-
-          <div class="control-group">
-            <label for="board-theme">Board Theme</label>
-            <select id="board-theme">
-              <option value="classic" selected>Classic Wood</option>
-              <option value="emerald">Tournament Emerald</option>
-              <option value="slate">Midnight Slate</option>
             </select>
           </div>
         </div>
@@ -365,10 +363,10 @@
   <div id="floating-piece" class="floating-piece hidden"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-  <script src="auth.js?v=4"></script>
+  <script src="auth.js?v=5"></script>
   <script src="engine.js"></script>
   <script src="book.js"></script>
   <script src="drills.js"></script>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
