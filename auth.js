@@ -398,13 +398,14 @@ const AuthService = (() => {
   async function fetchLeaderboardEntries(session) {
     let rawList = [];
 
-    if (hasSupabaseConfig() && session && session.mode === "supabase") {
+    if (hasSupabaseConfig()) {
+      const leaderboardPath = `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`;
       try {
-        const rows = await authedSupabaseRequest(
-          session,
-          `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
-          "GET"
-        );
+        // A public leaderboard must also load for visitors who have not signed in.
+        // Use authenticated access when available to preserve authenticated-only RLS setups.
+        const rows = session && session.mode === "supabase"
+          ? await authedSupabaseRequest(session, leaderboardPath, "GET")
+          : await supabaseRequest(leaderboardPath, "GET");
 
         if (Array.isArray(rows)) {
           rawList = rows.map((r) => {
