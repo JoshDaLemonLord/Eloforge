@@ -36,6 +36,8 @@ const AuthService = (() => {
     "coon", "tranny", "kill yourself", "kys"
   ];
 
+  const RESERVED_NAMES = ["admin", "administrator", "moderator", "mod", "staff", "eloforge", "system", "support"];
+
   function escapeRegex(str) {
     return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
@@ -57,8 +59,9 @@ const AuthService = (() => {
     const spaced = text.replace(/[^a-z0-9]+/g, " ").trim();
     const collapsedSpaced = spaced.replace(/([a-z0-9])\1{2,}/g, "$1$1");
     const singleCollapsedSpaced = spaced.replace(/([a-z0-9])\1+/g, "$1");
+    const reversed = singleCollapsedSpaced.split(/\s+/).map((w) => w.split("").reverse().join("")).join(" ");
 
-    return `${spaced} ${collapsedSpaced} ${singleCollapsedSpaced}`;
+    return `${spaced} ${collapsedSpaced} ${singleCollapsedSpaced} ${reversed}`;
   }
 
   function containsProfanityOrSlur(rawText) {
@@ -81,7 +84,10 @@ const AuthService = (() => {
     const fallbackBase = (fallbackEmail.split("@")[0] || "Player")
       .replace(/[^a-zA-Z0-9_-]/g, "")
       .slice(0, 18) || "Player";
-    const fallback = containsProfanityOrSlur(fallbackBase) ? "Player" : fallbackBase;
+    const safeFallbackBase = containsProfanityOrSlur(fallbackBase) ? "Player" : fallbackBase;
+    const fallback = RESERVED_NAMES.includes(safeFallbackBase.toLowerCase())
+      ? `${safeFallbackBase}Player`
+      : safeFallbackBase;
 
     if (typeof rawName !== "string") return fallback;
 
@@ -95,6 +101,9 @@ const AuthService = (() => {
     if (!cleaned) return fallback;
     if (containsProfanityOrSlur(cleaned)) {
       throw new Error("Username contains restricted or inappropriate language.");
+    }
+    if (RESERVED_NAMES.includes(cleaned.toLowerCase())) {
+      throw new Error("That username is reserved.");
     }
     return cleaned;
   }
@@ -307,13 +316,14 @@ const AuthService = (() => {
   async function fetchLeaderboardEntries(session) {
     let rawList = [];
 
-    if (session && session.mode === "supabase" && hasSupabaseConfig() && session.token) {
+    if (hasSupabaseConfig() && ((session && session.mode === "supabase" && session.token) || !session)) {
+      const token = session && session.mode === "supabase" ? session.token : null;
       const rows = await supabaseRequest(
         `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
         "GET",
         null,
-        session.token
-      );
+        token
+      ).catch(() => []);
 
       if (Array.isArray(rows)) {
         rawList = rows.map((r) => {
@@ -325,7 +335,9 @@ const AuthService = (() => {
           };
         });
       }
-    } else {
+    }
+
+    if (rawList.length === 0) {
       const accounts = loadLocalAccounts();
       rawList = Object.values(accounts).map((acc, idx) => {
         const hasBadName = typeof acc.username === "string" && containsProfanityOrSlur(acc.username);
