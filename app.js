@@ -229,10 +229,10 @@ async function persistUserProgress() {
 }
 
 function applyBoardTheme(themeName) {
-  const valid = ['classic', 'emerald', 'slate'].includes(themeName) ? themeName : 'classic';
-  document.body.classList.remove('theme-classic', 'theme-emerald', 'theme-slate');
+  const valid = ['classic', 'emerald', 'slate', 'solar'].includes(themeName) ? themeName : 'classic';
+  document.body.classList.remove('theme-classic', 'theme-emerald', 'theme-slate', 'theme-solar');
   document.body.classList.add(`theme-${valid}`);
-  const selectEl = document.getElementById('board-theme');
+  const selectEl = document.getElementById('app-theme-select');
   if (selectEl) selectEl.value = valid;
   localStorage.setItem('eloforge_board_theme', valid);
 }
@@ -242,7 +242,7 @@ function setupEventListeners() {
   document.getElementById('tab-practice').addEventListener('click', () => switchMode('practice'));
   document.getElementById('tab-leaderboard').addEventListener('click', () => switchMode('leaderboard'));
 
-  document.getElementById('board-theme').addEventListener('change', (e) => {
+  document.getElementById('app-theme-select').addEventListener('change', (e) => {
     applyBoardTheme(e.target.value);
   });
 
