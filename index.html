@@ -22,12 +22,12 @@
       <nav class="tabs" aria-label="Primary Navigation">
         <button id="tab-play" class="tab-btn active">⚔️ Play vs Bot</button>
         <button id="tab-practice" class="tab-btn">🎓 1800 Academy</button>
-        <button id="tab-leaderboard" class="tab-btn">🏆 Top 100</button>
+        <button id="tab-leaderboard" class="tab-btn">🏆 Leaderboard</button>
       </nav>
     </div>
 
     <div class="header-right">
-      <button id="btn-sound" class="icon-btn" title="Toggle Sound (S)" aria-label="Toggle Sound">🔊</button>
+      <button id="btn-sound" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
       <button id="btn-account" class="account-btn" title="Sign in to sync Elo across devices">
         <span class="account-dot"></span>
         <span id="account-label">Sign In</span>
@@ -40,7 +40,6 @@
   </header>
 
   <main class="container">
-    <!-- Board Stage Column -->
     <section class="board-section">
       <div class="player-bar top-bar">
         <div class="player-info">
@@ -88,9 +87,7 @@
       </div>
     </section>
 
-    <!-- Studio Sidebar -->
     <aside class="sidebar">
-      <!-- PLAY PANEL -->
       <div id="panel-play" class="panel active">
         <div class="panel-header-row">
           <div>
@@ -157,7 +154,6 @@
         </div>
       </div>
 
-      <!-- PRACTICE PANEL -->
       <div id="panel-practice" class="panel">
         <div class="academy-header">
           <div class="panel-header-row">
@@ -229,17 +225,24 @@
         </div>
       </div>
 
-      <!-- UPLIFTING TOP 100 LEADERBOARD PANEL -->
       <div id="panel-leaderboard" class="panel">
         <div class="leaderboard-hero">
           <div class="panel-header-row">
             <div>
               <span class="hero-kicker">HALL OF RATINGS</span>
-              <h2>🏆 Top 100 Elo Ascent</h2>
+              <h2>🏆 Elo Leaderboards</h2>
             </div>
             <button id="btn-refresh-leaderboard" class="btn secondary small-btn">↻ Refresh</button>
           </div>
-          <p class="subtitle">Every rating climb shapes the ladder. Ranks #1–#100 stay in place—open spots remain ready and blank.</p>
+          <p id="leaderboard-subtitle" class="subtitle">Showing all players ranked by Elo. Blank fields and open rows stay clean.</p>
+
+          <div class="leaderboard-filter-bar" role="tablist" aria-label="Leaderboard Divisions">
+            <button class="lb-filter-btn active" data-lb="all">All</button>
+            <button class="lb-filter-btn" data-lb="top100">Top 100</button>
+            <button class="lb-filter-btn" data-lb="master">1800+</button>
+            <button class="lb-filter-btn" data-lb="club">1400–1799</button>
+            <button class="lb-filter-btn" data-lb="rising">&lt;1400</button>
+          </div>
 
           <div id="leaderboard-podium" class="podium-grid" aria-label="Top Three Players">
             <div class="podium-card silver" data-podium-rank="2">
@@ -270,6 +273,7 @@
               <tr>
                 <th>Rank</th>
                 <th>Player</th>
+                <th>Tier</th>
                 <th>Rating</th>
               </tr>
             </thead>
@@ -297,7 +301,7 @@
         <form id="auth-form" class="auth-form">
           <div id="auth-username-group" class="control-group hidden">
             <label for="auth-username">Username</label>
-            <input type="text" id="auth-username" placeholder="e.g. TacticalKnight">
+            <input type="text" id="auth-username" maxlength="24" placeholder="e.g. TacticalKnight">
           </div>
           <div class="control-group">
             <label for="auth-email">Email</label>
