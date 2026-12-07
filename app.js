@@ -8,6 +8,8 @@ let customBlunderDrills = JSON.parse(localStorage.getItem('eloforge_blunder_dril
 
 let activeSession = null;
 let authIsRegisterMode = false;
+let activeLeaderboardDivision = 'all';
+let lastLeaderboardRefreshAt = 0;
 
 let selectedSquare = null;
 let lastMove = null;
@@ -133,6 +135,7 @@ async function init() {
   try {
     activeSession = AuthService.getActiveSession();
     if (activeSession) {
+      activeSession.username = AuthService.sanitizeUsername(activeSession.username, activeSession.email || "");
       const cloudProfile = await AuthService.fetchCloudProfile(activeSession);
       if (cloudProfile) applyCloudProfile(cloudProfile);
     }
@@ -149,7 +152,7 @@ async function init() {
 }
 
 function applyCloudProfile(profile) {
-  if (typeof profile.elo === 'number') userRating = profile.elo;
+  if (typeof profile.elo === 'number') userRating = Math.max(100, Math.min(4000, Math.round(profile.elo)));
   const solved = profile.solved_drills || profile.solvedDrills;
   const review = profile.review_queue || profile.reviewQueue;
   if (Array.isArray(solved)) solvedDrills = solved;
@@ -161,6 +164,7 @@ function applyCloudProfile(profile) {
 }
 
 async function persistUserProgress() {
+  userRating = Math.max(100, Math.min(4000, Math.round(Number(userRating) || 1000)));
   localStorage.setItem('eloforge_rating', userRating);
   localStorage.setItem('eloforge_solved', JSON.stringify(solvedDrills));
   localStorage.setItem('eloforge_review', JSON.stringify(reviewQueue));
@@ -178,7 +182,22 @@ function setupEventListeners() {
   document.getElementById('tab-play').addEventListener('click', () => switchMode('play'));
   document.getElementById('tab-practice').addEventListener('click', () => switchMode('practice'));
   document.getElementById('tab-leaderboard').addEventListener('click', () => switchMode('leaderboard'));
-  document.getElementById('btn-refresh-leaderboard').addEventListener('click', renderLeaderboard);
+
+  document.getElementById('btn-refresh-leaderboard').addEventListener('click', () => {
+    const now = Date.now();
+    if (now - lastLeaderboardRefreshAt < 1500) return;
+    lastLeaderboardRefreshAt = now;
+    renderLeaderboard();
+  });
+
+  document.querySelectorAll('.lb-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.lb-filter-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeLeaderboardDivision = btn.dataset.lb || 'all';
+      renderLeaderboard();
+    });
+  });
 
   document.getElementById('btn-sound').addEventListener('click', (e) => {
     soundEnabled = !soundEnabled;
@@ -270,6 +289,11 @@ async function handleAuthSubmit(e) {
   const msgEl = document.getElementById('auth-status-msg');
 
   try {
+    if (authIsRegisterMode && AuthService.containsProfanityOrSlur(username)) {
+      msgEl.textContent = "Username contains blocked or inappropriate characters/words.";
+      return;
+    }
+
     msgEl.textContent = "Connecting...";
     const res = authIsRegisterMode
       ? await AuthService.signUp(email, password, username)
@@ -355,6 +379,29 @@ function switchMode(mode, targetPracticeCat = null) {
   }
 }
 
+function getTierForElo(elo) {
+  if (typeof elo !== 'number') return '';
+  if (elo >= 1800) return 'Master';
+  if (elo >= 1400) return 'Club';
+  return 'Rising';
+}
+
+function filterEntriesByDivision(allEntries, division) {
+  if (division === 'top100') {
+    return allEntries.slice(0, 100);
+  }
+  if (division === 'master') {
+    return allEntries.filter((e) => typeof e.elo === 'number' && e.elo >= 1800);
+  }
+  if (division === 'club') {
+    return allEntries.filter((e) => typeof e.elo === 'number' && e.elo >= 1400 && e.elo < 1800);
+  }
+  if (division === 'rising') {
+    return allEntries.filter((e) => typeof e.elo === 'number' && e.elo < 1400);
+  }
+  return allEntries;
+}
+
 function updatePodium(entries) {
   [1, 2, 3].forEach((rankNum) => {
     const item = entries[rankNum - 1] || {};
@@ -370,23 +417,44 @@ function updatePodium(entries) {
 
 async function renderLeaderboard() {
   const tbody = document.getElementById('leaderboard-body');
+  const subtitleEl = document.getElementById('leaderboard-subtitle');
   if (!tbody) return;
 
-  let entries = [];
+  let allEntries = [];
   try {
-    entries = await AuthService.fetchTopLeaderboard(activeSession, 100);
+    allEntries = await AuthService.fetchLeaderboardEntries(activeSession);
   } catch {
-    entries = [];
+    allEntries = [];
   }
 
-  updatePodium(entries);
+  const filtered = filterEntriesByDivision(allEntries, activeLeaderboardDivision);
+  updatePodium(filtered);
+
+  if (subtitleEl) {
+    if (activeLeaderboardDivision === 'all') {
+      subtitleEl.textContent = `Showing all ${allEntries.length} players ranked by Elo. Blank fields stay blank.`;
+    } else if (activeLeaderboardDivision === 'top100') {
+      subtitleEl.textContent = "Top 100 ladder. All 100 ranks render; empty slots and blank fields stay blank.";
+    } else if (activeLeaderboardDivision === 'master') {
+      subtitleEl.textContent = "Master division (1800+ Elo). Blank fields stay blank.";
+    } else if (activeLeaderboardDivision === 'club') {
+      subtitleEl.textContent = "Club division (1400–1799 Elo). Blank fields stay blank.";
+    } else {
+      subtitleEl.textContent = "Rising division (<1400 Elo). Blank fields stay blank.";
+    }
+  }
+
+  const rowCount = activeLeaderboardDivision === 'top100'
+    ? 100
+    : Math.max(filtered.length, 10);
 
   const fragment = document.createDocumentFragment();
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < rowCount; i++) {
     const rank = i + 1;
-    const item = entries[i] || {};
+    const item = filtered[i] || {};
     const usernameText = item.username ? String(item.username) : "";
     const eloText = (item.elo === 0 || typeof item.elo === "number") ? String(item.elo) : "";
+    const tierText = (usernameText || eloText) ? getTierForElo(item.elo) : "";
 
     const tr = document.createElement('tr');
     if (activeSession && item.id && (item.id === activeSession.userId || item.id === activeSession.email)) {
@@ -401,12 +469,17 @@ async function renderLeaderboard() {
     tdUser.className = 'player-cell';
     tdUser.textContent = usernameText;
 
+    const tdTier = document.createElement('td');
+    tdTier.className = 'tier-cell';
+    tdTier.textContent = tierText;
+
     const tdElo = document.createElement('td');
     tdElo.className = 'elo-cell';
     tdElo.textContent = eloText;
 
     tr.appendChild(tdRank);
     tr.appendChild(tdUser);
+    tr.appendChild(tdTier);
     tr.appendChild(tdElo);
     fragment.appendChild(tr);
   }
@@ -488,7 +561,7 @@ function startNewGame() {
 }
 
 function loadCustomFen() {
-  const fenStr = document.getElementById('fen-input').value.trim();
+  const fenStr = document.getElementById('fen-input').value.trim().slice(0, 120);
   if (!fenStr) return;
   if (!game.load(fenStr)) {
     alert("Invalid FEN string!");
@@ -974,7 +1047,7 @@ function showPostGameSummary(resultText) {
 function adjustRating(scoreResult) {
   const botElo = getEffectiveBotElo();
   const delta = ChessEngine.calculateEloChange(userRating, botElo, scoreResult);
-  userRating = Math.max(400, userRating + delta);
+  userRating = Math.max(100, Math.min(4000, userRating + delta));
   persistUserProgress();
   ratingEl.textContent = userRating;
   updateOpponentLabel();
