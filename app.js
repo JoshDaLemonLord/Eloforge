@@ -464,18 +464,10 @@ function getTierForElo(elo) {
 }
 
 function filterEntriesByDivision(allEntries, division) {
-  if (division === 'top100') {
-    return allEntries.slice(0, 100);
-  }
-  if (division === 'master') {
-    return allEntries.filter((e) => typeof e.elo === 'number' && e.elo >= 1800);
-  }
-  if (division === 'club') {
-    return allEntries.filter((e) => typeof e.elo === 'number' && e.elo >= 1400 && e.elo < 1800);
-  }
-  if (division === 'rising') {
-    return allEntries.filter((e) => typeof e.elo === 'number' && e.elo < 1400);
-  }
+  if (division === 'top100') return allEntries.slice(0, 100);
+  if (division === 'master') return allEntries.filter((e) => typeof e.elo === 'number' && e.elo >= 1800);
+  if (division === 'club') return allEntries.filter((e) => typeof e.elo === 'number' && e.elo >= 1400 && e.elo < 1800);
+  if (division === 'rising') return allEntries.filter((e) => typeof e.elo === 'number' && e.elo < 1400);
   return allEntries;
 }
 
@@ -944,7 +936,7 @@ async function commitPlayerMove(fromSq, toSq, promotionPiece, fenBefore, evalBef
       await handleGameEnd();
     }
   } else {
-    evaluateDrillMove(move);
+    evaluateDrillMove(move, sessionToken);
   }
 }
 
@@ -1342,7 +1334,7 @@ function updateStepTag() {
   document.getElementById('drill-step-tag').textContent = `Step ${Math.min(currentUserMove, totalUserMoves)} of ${totalUserMoves}`;
 }
 
-function evaluateDrillMove(move) {
+function evaluateDrillMove(move, sessionToken = gameSessionId) {
   const drill = getActiveDrill();
   const expectedSan = drill.line[currentLineStep];
   const feedbackEl = document.getElementById('coach-feedback');
@@ -1355,18 +1347,24 @@ function evaluateDrillMove(move) {
       feedbackEl.textContent = `Strong move (${move.san})! Coach is responding...`;
 
       setTimeout(() => {
+        if (sessionToken !== gameSessionId || currentMode !== 'practice') return;
         const replySan = drill.line[currentLineStep];
-        const replyMove = game.move(replySan);
+        const replyMove = replySan ? game.move(replySan) : null;
         if (replyMove) {
           lastMove = replyMove;
           playMoveSound(replyMove);
+          currentLineStep++;
+        } else {
+          currentLineStep = drill.line.length;
         }
-        currentLineStep++;
         updateStepTag();
         renderBoard();
 
-        if (currentLineStep >= drill.line.length) completeDrill(drill);
-        else feedbackEl.textContent = `Coach played ${replySan}. Find your follow-up!`;
+        if (currentLineStep >= drill.line.length || game.game_over()) {
+          completeDrill(drill);
+        } else {
+          feedbackEl.textContent = `Coach played ${replySan}. Find your follow-up!`;
+        }
       }, 550);
     } else {
       completeDrill(drill);
@@ -1382,6 +1380,7 @@ function evaluateDrillMove(move) {
       : `<strong>Inaccuracy (${move.san}):</strong> That misses the key continuation. Try again!`;
 
     setTimeout(() => {
+      if (sessionToken !== gameSessionId || currentMode !== 'practice') return;
       game.undo();
       lastMove = null;
       renderBoard();
