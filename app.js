@@ -2,6 +2,7 @@
 const game = new Chess();
 let currentMode = 'play';
 let gameSessionId = 0;
+let isBotThinking = false;
 
 let userRating = parseInt(localStorage.getItem('eloforge_rating'), 10) || 1000;
 let eloHistory = JSON.parse(localStorage.getItem('eloforge_elo_history') || '[]');
@@ -159,6 +160,30 @@ function recordEloPoint(ratingVal) {
   }
 }
 
+function renderEloSparkline() {
+  const svg = document.getElementById('elo-sparkline');
+  if (!svg) return;
+  const points = eloHistory.length >= 2 ? eloHistory : [userRating, userRating];
+  const minVal = Math.min(...points) - 15;
+  const maxVal = Math.max(...points) + 15;
+  const span = Math.max(1, maxVal - minVal);
+  const width = 280;
+  const height = 56;
+  const pad = 6;
+
+  const coords = points.map((val, i) => {
+    const x = pad + (i / (points.length - 1)) * (width - pad * 2);
+    const y = height - pad - ((val - minVal) / span) * (height - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+
+  const lastPoint = coords[coords.length - 1].split(',');
+  svg.innerHTML = `
+    <polyline fill="none" stroke="rgba(98, 153, 36, 0.9)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${coords.join(' ')}" />
+    <circle cx="${lastPoint[0]}" cy="${lastPoint[1]}" r="3.5" fill="#81b64c" />
+  `;
+}
+
 async function init() {
   setupEventListeners();
   applyBoardTheme(localStorage.getItem('eloforge_board_theme') || 'classic');
@@ -282,6 +307,7 @@ function setupEventListeners() {
   document.getElementById('btn-close-promo').addEventListener('click', () => closePromotionModal(null));
 
   document.getElementById('btn-copy-pgn').addEventListener('click', copyGamePgn);
+  document.getElementById('btn-resign').addEventListener('click', resignGame);
   document.getElementById('btn-reset').addEventListener('click', startNewGame);
   document.getElementById('btn-undo').addEventListener('click', undoMove);
   document.getElementById('btn-flip').addEventListener('click', () => {
@@ -296,6 +322,7 @@ function setupEventListeners() {
   document.getElementById('btn-nav-next').addEventListener('click', () => stepHistory(1));
   document.getElementById('btn-nav-live').addEventListener('click', returnToLivePosition);
   document.getElementById('btn-practice-blunders').addEventListener('click', () => switchMode('practice', 'review'));
+  document.getElementById('btn-clear-review').addEventListener('click', clearCustomBlunders);
 
   document.getElementById('btn-retry-lesson').addEventListener('click', () => loadDrill(activeCategory, activeDrillIndex));
   document.getElementById('btn-solution').addEventListener('click', showSolution);
@@ -323,6 +350,26 @@ function setupEventListeners() {
     if (e.key === 'ArrowLeft') stepHistory(-1);
     if (e.key === 'ArrowRight') stepHistory(1);
   });
+}
+
+async function resignGame() {
+  if (currentMode !== 'play' || game.game_over() || moveRecords.length === 0) return;
+  gameSessionId++;
+  isBotThinking = false;
+  stopClock();
+  const delta = await adjustRating(0);
+  const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+  statusEl.textContent = `You Resigned (${sign} Elo)`;
+  showPostGameSummary(`Resigned (${sign} Elo)`);
+}
+
+async function clearCustomBlunders() {
+  customBlunderDrills = [];
+  reviewQueue = reviewQueue.filter((id) => !id.startsWith('blunder_'));
+  localStorage.setItem('eloforge_blunder_drills', '[]');
+  await persistUserProgress();
+  updateReviewBadge();
+  renderDrillList();
 }
 
 function copyGamePgn() {
@@ -402,6 +449,7 @@ function updateAccountUI() {
   if (trendEl) {
     trendEl.textContent = `Recent Elo Path: ${eloHistory.slice(-6).join(' → ')}`;
   }
+  renderEloSparkline();
 
   if (activeSession) {
     labelEl.textContent = activeSession.username;
@@ -422,6 +470,7 @@ function updateAccountUI() {
 function switchMode(mode, targetPracticeCat = null) {
   currentMode = mode;
   gameSessionId++;
+  isBotThinking = false;
   clearAnnotations();
   stopClock();
   stopVisionDrill();
@@ -570,6 +619,11 @@ function handlePracticeCategorySelect(cat) {
   document.getElementById('drill-workspace').classList.toggle('hidden', isVision);
   document.getElementById('vision-workspace').classList.toggle('hidden', !isVision);
 
+  const reviewBar = document.getElementById('review-actions-bar');
+  if (reviewBar) {
+    reviewBar.classList.toggle('hidden', cat !== 'review' || customBlunderDrills.length === 0);
+  }
+
   if (isVision) {
     game.reset();
     boardFlipped = false;
@@ -584,6 +638,7 @@ function handlePracticeCategorySelect(cat) {
 function startNewGame() {
   gameSessionId++;
   const sessionToken = gameSessionId;
+  isBotThinking = false;
   stopClock();
   clearAnnotations();
   game.reset();
@@ -631,6 +686,7 @@ function startNewGame() {
   renderBoard();
 
   if (playerColor === 'b') {
+    isBotThinking = true;
     statusEl.textContent = "Bot is thinking...";
     setTimeout(() => {
       if (sessionToken === gameSessionId && currentMode === 'play') {
@@ -642,6 +698,7 @@ function startNewGame() {
 
 function loadCustomFen() {
   gameSessionId++;
+  isBotThinking = false;
   const fenStr = document.getElementById('fen-input').value.trim().slice(0, 120);
   if (!fenStr) return;
   if (!game.load(fenStr)) {
@@ -687,6 +744,7 @@ function stopClock() {
 
 async function handleFlagFall(loserColor) {
   stopClock();
+  isBotThinking = false;
   const userWon = loserColor !== playerColor;
   statusEl.textContent = userWon ? "Bot Flagged! You Win" : "Time Out! Bot Wins";
   await adjustRating(userWon ? 1 : 0);
@@ -734,7 +792,7 @@ function renderBoard() {
   boardEl.innerHTML = '';
   const activeGame = getDisplayBoard();
   const board = activeGame.board();
-  const validMoves = (viewMoveIndex === -1 && selectedSquare)
+  const validMoves = (viewMoveIndex === -1 && selectedSquare && !isBotThinking)
     ? activeGame.moves({ square: selectedSquare, verbose: true }).map((m) => m.to)
     : [];
 
@@ -779,7 +837,7 @@ function renderBoard() {
         pieceSpan.textContent = PIECE_SYMBOLS[symbolKey];
 
         pieceSpan.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0 || visionActive || viewMoveIndex !== -1 || pendingPromotion) return;
+          if (e.button !== 0 || visionActive || viewMoveIndex !== -1 || pendingPromotion || isBotThinking) return;
           const activePlayerColor = currentMode === 'practice' ? getActiveDrill().color : playerColor;
           if (game.turn() !== activePlayerColor || piece.color !== activePlayerColor) return;
 
@@ -926,6 +984,7 @@ async function commitPlayerMove(fromSq, toSq, promotionPiece, fenBefore, evalBef
     }
 
     if (!game.game_over()) {
+      isBotThinking = true;
       statusEl.textContent = "Bot is thinking...";
       setTimeout(() => {
         if (sessionToken === gameSessionId && currentMode === 'play') {
@@ -951,7 +1010,7 @@ function handleSquareClick(square) {
     return;
   }
 
-  if (game.game_over() || pendingPromotion) return;
+  if (game.game_over() || pendingPromotion || isBotThinking) return;
   const activePlayerColor = currentMode === 'practice' ? getActiveDrill().color : playerColor;
   if (game.turn() !== activePlayerColor) return;
 
@@ -1020,15 +1079,22 @@ function clearAnnotations() {
 }
 
 async function makeBotMove(sessionToken = gameSessionId) {
-  if (sessionToken !== gameSessionId || currentMode !== 'play') return;
+  if (sessionToken !== gameSessionId || currentMode !== 'play') {
+    isBotThinking = false;
+    return;
+  }
   if (viewMoveIndex !== -1) returnToLivePosition();
-  if (game.game_over()) return;
+  if (game.game_over()) {
+    isBotThinking = false;
+    return;
+  }
 
   const botElo = getEffectiveBotElo();
   const profile = window.ChessEngine ? ChessEngine.getEloProfile(botElo) : { useBook: false };
   const bookMove = (profile.useBook && window.OpeningBook) ? OpeningBook.lookupMove(game) : null;
   const chosenMove = bookMove || (window.ChessEngine ? ChessEngine.findMoveForElo(game, botElo) : game.moves({ verbose: true })[0]);
-  if (!chosenMove) return;
+  isBotThinking = false;
+  if (!chosenMove || sessionToken !== gameSessionId) return;
 
   const executed = game.move(chosenMove);
   if (!executed) return;
@@ -1050,7 +1116,7 @@ async function makeBotMove(sessionToken = gameSessionId) {
 }
 
 function undoMove() {
-  if (currentMode !== 'play' || moveRecords.length < 2) return;
+  if (currentMode !== 'play' || moveRecords.length < 2 || isBotThinking) return;
   gameSessionId++;
   game.undo();
   game.undo();
@@ -1154,6 +1220,7 @@ function saveBlunderDrill(fenBefore, blunderSan, color) {
 
 async function handleGameEnd() {
   stopClock();
+  isBotThinking = false;
   AudioFX.success();
   if (game.in_checkmate()) {
     const userWon = game.turn() !== playerColor;
@@ -1277,6 +1344,11 @@ function renderDrillList() {
   listEl.innerHTML = '';
   const drills = getDrillsForCategory(activeCategory);
 
+  const reviewBar = document.getElementById('review-actions-bar');
+  if (reviewBar) {
+    reviewBar.classList.toggle('hidden', activeCategory !== 'review' || customBlunderDrills.length === 0);
+  }
+
   if (drills.length === 0 && activeCategory === 'review') {
     listEl.innerHTML = `<div class="feedback neutral">🎉 Review queue empty! Any blunders or missed drills will appear here.</div>`;
     return;
@@ -1337,9 +1409,10 @@ function updateStepTag() {
 function evaluateDrillMove(move, sessionToken = gameSessionId) {
   const drill = getActiveDrill();
   const expectedSan = drill.line[currentLineStep];
+  const altSans = (drill.altMoves && drill.altMoves[currentLineStep]) || [];
   const feedbackEl = document.getElementById('coach-feedback');
 
-  if (move.san === expectedSan || game.in_checkmate()) {
+  if (move.san === expectedSan || altSans.includes(move.san) || game.in_checkmate()) {
     currentLineStep++;
 
     if (currentLineStep < drill.line.length && !game.game_over()) {
@@ -1442,7 +1515,7 @@ function giveHint() {
     const nextSan = drill.line[currentLineStep];
     const match = game.moves({ verbose: true }).find((m) => m.san === nextSan);
     if (match) renderAllArrows({ from: match.from, to: match.to, color: 'rgba(229, 169, 59, 0.88)' });
-  } else if (currentMode === 'play' && game.turn() === playerColor && !game.game_over()) {
+  } else if (currentMode === 'play' && game.turn() === playerColor && !game.game_over() && !isBotThinking) {
     const best = (window.OpeningBook && OpeningBook.lookupMove(game))
       || (window.ChessEngine && ChessEngine.findMoveForElo(game, 1750))
       || game.moves({ verbose: true })[0];
@@ -1510,26 +1583,60 @@ function isSquareLight(sq) {
   return (file + rank) % 2 === 1;
 }
 
-function nextVisionTask() {
-  const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-  const sq = files[Math.floor(Math.random() * 8)] + (Math.floor(Math.random() * 8) + 1);
-  const modeType = Math.random() < 0.7 ? 'find_square' : 'color_check';
-  const expectedLight = isSquareLight(sq);
+function isKnightJump(fromSq, toSq) {
+  const df = Math.abs(fromSq.charCodeAt(0) - toSq.charCodeAt(0));
+  const dr = Math.abs(parseInt(fromSq[1], 10) - parseInt(toSq[1], 10));
+  return (df === 1 && dr === 2) || (df === 2 && dr === 1);
+}
 
+function isSameDiagonal(fromSq, toSq) {
+  if (fromSq === toSq) return false;
+  const df = Math.abs(fromSq.charCodeAt(0) - toSq.charCodeAt(0));
+  const dr = Math.abs(parseInt(fromSq[1], 10) - parseInt(toSq[1], 10));
+  return df === dr;
+}
+
+function randomSquare() {
+  const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  return files[Math.floor(Math.random() * 8)] + (Math.floor(Math.random() * 8) + 1);
+}
+
+function nextVisionTask() {
+  const sq = randomSquare();
+  const roll = Math.random();
+  let modeType = 'find_square';
+  if (roll >= 0.45 && roll < 0.65) modeType = 'color_check';
+  else if (roll >= 0.65 && roll < 0.85) modeType = 'knight_jump';
+  else if (roll >= 0.85) modeType = 'diagonal_check';
+
+  const expectedLight = isSquareLight(sq);
   visionCurrentTask = { sq, modeType, expectedLight };
+
   if (modeType === 'find_square') {
     document.getElementById('vision-prompt').textContent = `Click square: ${sq}`;
+  } else if (modeType === 'color_check') {
+    document.getElementById('vision-prompt').textContent = `Click ANY ${expectedLight ? 'LIGHT' : 'DARK'} square (like ${sq})`;
+  } else if (modeType === 'knight_jump') {
+    document.getElementById('vision-prompt').textContent = `Click a valid KNIGHT jump from ${sq}`;
   } else {
-    document.getElementById('vision-prompt').textContent = `Is ${sq} LIGHT or DARK? Click it!`;
+    document.getElementById('vision-prompt').textContent = `Click any square on the SAME DIAGONAL as ${sq}`;
   }
 }
 
 function evaluateVisionClick(sq) {
   if (!visionActive || !visionCurrentTask) return;
   const fb = document.getElementById('vision-feedback');
-  const correct = visionCurrentTask.modeType === 'find_square'
-    ? sq === visionCurrentTask.sq
-    : isSquareLight(sq) === visionCurrentTask.expectedLight;
+  let correct = false;
+
+  if (visionCurrentTask.modeType === 'find_square') {
+    correct = sq === visionCurrentTask.sq;
+  } else if (visionCurrentTask.modeType === 'color_check') {
+    correct = isSquareLight(sq) === visionCurrentTask.expectedLight;
+  } else if (visionCurrentTask.modeType === 'knight_jump') {
+    correct = isKnightJump(visionCurrentTask.sq, sq);
+  } else {
+    correct = isSameDiagonal(visionCurrentTask.sq, sq);
+  }
 
   if (correct) {
     AudioFX.move();
@@ -1541,7 +1648,7 @@ function evaluateVisionClick(sq) {
     AudioFX.error();
     visionStreak = 0;
     fb.className = 'feedback error';
-    fb.textContent = `✗ You clicked ${sq}, target was ${visionCurrentTask.sq}.`;
+    fb.textContent = `✗ ${sq} did not match (${visionCurrentTask.sq}).`;
   }
 
   document.getElementById('vision-score').textContent = `Score: ${visionScore} | Streak: ${visionStreak}`;
@@ -1551,6 +1658,10 @@ function evaluateVisionClick(sq) {
 function updateStatus() {
   if (viewMoveIndex !== -1) {
     statusEl.textContent = `Inspecting Move ${viewMoveIndex + 1}`;
+    return;
+  }
+  if (isBotThinking) {
+    statusEl.textContent = "Bot is thinking...";
     return;
   }
   if (game.game_over()) return;
