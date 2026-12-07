@@ -8,9 +8,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
-<body class="theme-classic">
+<body class="theme-dark">
   <div class="ambient-glow" aria-hidden="true"></div>
 
   <header class="top-nav">
@@ -21,21 +21,16 @@
         <span class="badge-pro">1800 Studio</span>
       </div>
       <nav class="tabs" aria-label="Primary Navigation">
-        <button id="tab-play" class="tab-btn active">⚔️ Play vs Bot</button>
-        <button id="tab-practice" class="tab-btn">🎓 1800 Academy</button>
-        <button id="tab-leaderboard" class="tab-btn">🏆 Leaderboard</button>
+        <button id="tab-play" class="tab-btn active" type="button">⚔️ Play vs Bot</button>
+        <button id="tab-practice" class="tab-btn" type="button">🎓 1800 Academy</button>
+        <button id="tab-leaderboard" class="tab-btn" type="button">🏆 Leaderboard</button>
       </nav>
     </div>
 
     <div class="header-right">
-      <select id="app-theme-select" class="theme-select" title="Choose App & Board Theme" aria-label="Choose App & Board Theme">
-        <option value="classic" selected>Classic Dark</option>
-        <option value="emerald">Emerald Tournament</option>
-        <option value="slate">Midnight Slate</option>
-        <option value="solar">Solar Daylight</option>
-      </select>
-      <button id="btn-sound" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
-      <button id="btn-account" class="account-btn" title="Sign in to sync Elo across devices">
+      <button id="btn-theme" class="icon-btn" type="button" title="Toggle Dark / Daylight Theme" aria-label="Toggle Dark or Daylight Theme">☀️</button>
+      <button id="btn-sound" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+      <button id="btn-account" class="account-btn" type="button" title="Sign in to sync Elo across devices">
         <span class="account-dot"></span>
         <span id="account-label">Sign In</span>
       </button>
@@ -84,12 +79,12 @@
         </div>
         <div class="board-controls">
           <div id="bottom-clock" class="chess-clock hidden">10:00</div>
-          <button id="btn-nav-prev" class="btn secondary hidden" title="Previous Move">◀</button>
-          <button id="btn-nav-next" class="btn secondary hidden" title="Next Move">▶</button>
-          <button id="btn-nav-live" class="btn primary hidden" title="Return to Live Board">Live</button>
-          <button id="btn-undo" class="btn secondary" title="Take Back Move (Z)">↩ Undo</button>
-          <button id="btn-flip" class="btn secondary" title="Flip Board (F)">⇅ Flip</button>
-          <button id="btn-hint" class="btn secondary" title="Get Hint (H)">💡 Hint</button>
+          <button id="btn-nav-prev" class="btn secondary hidden" type="button" title="Previous Move">◀</button>
+          <button id="btn-nav-next" class="btn secondary hidden" type="button" title="Next Move">▶</button>
+          <button id="btn-nav-live" class="btn primary hidden" type="button" title="Return to Live Board">Live</button>
+          <button id="btn-undo" class="btn secondary" type="button" title="Take Back Move (Z)">↩ Undo</button>
+          <button id="btn-flip" class="btn secondary" type="button" title="Flip Board (F)">⇅ Flip</button>
+          <button id="btn-hint" class="btn secondary" type="button" title="Get Hint (H)">💡 Hint</button>
         </div>
       </div>
     </section>
@@ -98,12 +93,12 @@
       <div id="panel-play" class="panel active">
         <div class="panel-header-row">
           <div>
-            <h2>Match Setup & Analysis</h2>
-            <p class="panel-sub">Calibrated adaptive sparring & live move coaching</p>
+            <h2>Match Setup &amp; Analysis</h2>
+            <p class="panel-sub">Calibrated adaptive sparring &amp; live move coaching</p>
           </div>
-          <div style="display:flex; gap:6px;">
-            <button id="btn-resign" class="btn secondary" title="Resign Current Rated Game">🏳 Resign</button>
-            <button id="btn-reset" class="btn primary">✦ New Game</button>
+          <div class="header-actions-group">
+            <button id="btn-resign" class="btn secondary" type="button" title="Resign Current Rated Game">🏳 Resign</button>
+            <button id="btn-reset" class="btn primary" type="button">✦ New Game</button>
           </div>
         </div>
 
@@ -147,8 +142,8 @@
           </div>
           <p id="game-summary-stats" class="summary-stats"></p>
           <div class="modal-footer-actions">
-            <button id="btn-copy-pgn" class="btn secondary small-btn">📋 Copy PGN</button>
-            <button id="btn-practice-blunders" class="btn secondary small-btn hidden">🎯 Drill Blunders</button>
+            <button id="btn-copy-pgn" class="btn secondary small-btn" type="button">📋 Copy PGN</button>
+            <button id="btn-practice-blunders" class="btn secondary small-btn hidden" type="button">🎯 Drill Blunders</button>
           </div>
         </div>
 
@@ -163,7 +158,7 @@
 
         <div class="fen-loader">
           <input type="text" id="fen-input" placeholder="Paste custom FEN position (unrated)...">
-          <button id="btn-load-fen" class="btn secondary">Load FEN</button>
+          <button id="btn-load-fen" class="btn secondary" type="button">Load FEN</button>
         </div>
       </div>
 
@@ -172,9 +167,9 @@
           <div class="panel-header-row">
             <div>
               <h2>Road to 1800 Academy</h2>
-              <p class="panel-sub">Structured mastery, blunder drills & 60s vision</p>
+              <p class="panel-sub">Structured mastery, blunder drills &amp; 60s vision</p>
             </div>
-            <div style="display:flex; gap:6px; align-items:center;">
+            <div class="header-actions-group">
               <span id="streak-badge" class="review-pill">🔥 0d</span>
               <span id="review-badge" class="review-pill hidden">Review Due: 0</span>
             </div>
@@ -191,18 +186,18 @@
         </div>
 
         <div class="category-tabs-6">
-          <button class="cat-btn active" data-cat="openings">Openings</button>
-          <button class="cat-btn" data-cat="tactics">Tactics</button>
-          <button class="cat-btn" data-cat="strategy">Strategy</button>
-          <button class="cat-btn" data-cat="endgames">Endgames</button>
-          <button class="cat-btn" data-cat="review">🔁 Review</button>
-          <button class="cat-btn" data-cat="vision">👁️ Vision</button>
+          <button class="cat-btn active" type="button" data-cat="openings">Openings</button>
+          <button class="cat-btn" type="button" data-cat="tactics">Tactics</button>
+          <button class="cat-btn" type="button" data-cat="strategy">Strategy</button>
+          <button class="cat-btn" type="button" data-cat="endgames">Endgames</button>
+          <button class="cat-btn" type="button" data-cat="review">🔁 Review</button>
+          <button class="cat-btn" type="button" data-cat="vision">👁️ Vision</button>
         </div>
 
         <div id="drill-workspace" class="drill-workspace">
           <div id="drill-list" class="lesson-selector"></div>
-          <div id="review-actions-bar" class="hidden" style="margin-bottom: 10px; display: flex; justify-content: flex-end;">
-            <button id="btn-clear-review" class="btn secondary small-btn">🧹 Clear Custom Blunders</button>
+          <div id="review-actions-bar" class="review-actions-bar hidden">
+            <button id="btn-clear-review" class="btn secondary small-btn" type="button">🧹 Clear Custom Blunders</button>
           </div>
 
           <div class="coach-box">
@@ -218,9 +213,9 @@
             </div>
 
             <div class="coach-actions">
-              <button id="btn-retry-lesson" class="btn secondary">↺ Retry</button>
-              <button id="btn-solution" class="btn secondary">👁️ Solution</button>
-              <button id="btn-next-lesson" class="btn primary">Next Drill →</button>
+              <button id="btn-retry-lesson" class="btn secondary" type="button">↺ Retry</button>
+              <button id="btn-solution" class="btn secondary" type="button">👁️ Solution</button>
+              <button id="btn-next-lesson" class="btn primary" type="button">Next Drill →</button>
             </div>
           </div>
         </div>
@@ -229,7 +224,7 @@
           <div class="vision-top">
             <div>
               <h3>60s Board Vision Drill</h3>
-              <p class="subtitle">Square coordinates, colors, diagonals & knight jumps.</p>
+              <p class="subtitle">Square coordinates, colors, diagonals &amp; knight jumps.</p>
             </div>
             <div id="vision-timer" class="vision-timer">60s</div>
           </div>
@@ -239,7 +234,7 @@
             <div id="vision-score" class="vision-score">Score: 0 | Streak: 0</div>
           </div>
 
-          <button id="btn-start-vision" class="btn primary">Start 60s Vision Drill</button>
+          <button id="btn-start-vision" class="btn primary" type="button">Start 60s Vision Drill</button>
           <div id="vision-feedback" class="feedback neutral">Tip: White's a1 is dark; knights always switch square color!</div>
         </div>
       </div>
@@ -251,16 +246,16 @@
               <span class="hero-kicker">HALL OF RATINGS</span>
               <h2>🏆 Elo Leaderboards</h2>
             </div>
-            <button id="btn-refresh-leaderboard" class="btn secondary small-btn">↻ Refresh</button>
+            <button id="btn-refresh-leaderboard" class="btn secondary small-btn" type="button">↻ Refresh</button>
           </div>
           <p id="leaderboard-subtitle" class="subtitle">Showing all players ranked by Elo. Blank fields and open rows stay clean.</p>
 
           <div class="leaderboard-filter-bar" role="tablist" aria-label="Leaderboard Divisions">
-            <button class="lb-filter-btn active" data-lb="all">All</button>
-            <button class="lb-filter-btn" data-lb="top100">Top 100</button>
-            <button class="lb-filter-btn" data-lb="master">1800+</button>
-            <button class="lb-filter-btn" data-lb="club">1400–1799</button>
-            <button class="lb-filter-btn" data-lb="rising">&lt;1400</button>
+            <button class="lb-filter-btn active" type="button" data-lb="all">All</button>
+            <button class="lb-filter-btn" type="button" data-lb="top100">Top 100</button>
+            <button class="lb-filter-btn" type="button" data-lb="master">1800+</button>
+            <button class="lb-filter-btn" type="button" data-lb="club">1400–1799</button>
+            <button class="lb-filter-btn" type="button" data-lb="rising">&lt;1400</button>
           </div>
 
           <div id="leaderboard-podium" class="podium-grid" aria-label="Top Three Players">
@@ -304,17 +299,17 @@
   </main>
 
   <div id="promotion-modal" class="modal-backdrop hidden">
-    <div class="modal-card" style="max-width: 320px; text-align: center;">
+    <div class="modal-card promo-modal-card">
       <div class="modal-header">
         <h3>Promote Pawn</h3>
-        <button id="btn-close-promo" class="icon-btn">✕</button>
+        <button id="btn-close-promo" class="icon-btn" type="button">✕</button>
       </div>
       <p class="subtitle">Choose a piece for promotion:</p>
-      <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px;">
-        <button class="btn secondary promo-choice" data-promo="q" style="font-size: 1.5rem;">♛</button>
-        <button class="btn secondary promo-choice" data-promo="r" style="font-size: 1.5rem;">♜</button>
-        <button class="btn secondary promo-choice" data-promo="b" style="font-size: 1.5rem;">♝</button>
-        <button class="btn secondary promo-choice" data-promo="n" style="font-size: 1.5rem;">♞</button>
+      <div class="promo-grid">
+        <button class="btn secondary promo-choice" type="button" data-promo="q">♛</button>
+        <button class="btn secondary promo-choice" type="button" data-promo="r">♜</button>
+        <button class="btn secondary promo-choice" type="button" data-promo="b">♝</button>
+        <button class="btn secondary promo-choice" type="button" data-promo="n">♞</button>
       </div>
     </div>
   </div>
@@ -322,15 +317,15 @@
   <div id="auth-modal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Cross-Device Account & Elo Sync</h3>
-        <button id="btn-close-modal" class="icon-btn">✕</button>
+        <h3>Cross-Device Account &amp; Elo Sync</h3>
+        <button id="btn-close-modal" class="icon-btn" type="button">✕</button>
       </div>
 
       <div id="auth-logged-out">
         <p class="subtitle">Sign in or create an account to save and sync your Elo and drill progress.</p>
         <div class="auth-mode-toggle">
-          <button id="auth-mode-login" class="btn primary small-btn">Sign In</button>
-          <button id="auth-mode-register" class="btn secondary small-btn">Create Account</button>
+          <button id="auth-mode-login" class="btn primary small-btn" type="button">Sign In</button>
+          <button id="auth-mode-register" class="btn secondary small-btn" type="button">Create Account</button>
         </div>
 
         <form id="auth-form" class="auth-form">
@@ -357,11 +352,11 @@
           <div class="subtitle" id="profile-email"></div>
           <div class="subtitle" id="profile-sync-mode"></div>
           <div class="subtitle" id="profile-elo-trend"></div>
-          <svg id="elo-sparkline" width="100%" height="56" viewBox="0 0 280 56" style="margin-top: 8px; display: block;"></svg>
+          <svg id="elo-sparkline" class="elo-sparkline" width="100%" height="56" viewBox="0 0 280 56"></svg>
         </div>
         <div class="modal-footer-actions">
-          <button id="btn-sync-now" class="btn primary">☁️ Sync Now</button>
-          <button id="btn-sign-out" class="btn secondary">Sign Out</button>
+          <button id="btn-sync-now" class="btn primary" type="button">☁️ Sync Now</button>
+          <button id="btn-sign-out" class="btn secondary" type="button">Sign Out</button>
         </div>
       </div>
     </div>
@@ -370,10 +365,10 @@
   <div id="floating-piece" class="floating-piece hidden"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-  <script src="auth.js?v=7"></script>
-  <script src="engine.js?v=7"></script>
-  <script src="book.js?v=7"></script>
-  <script src="drills.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="auth.js?v=8"></script>
+  <script src="engine.js?v=8"></script>
+  <script src="book.js?v=8"></script>
+  <script src="drills.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
