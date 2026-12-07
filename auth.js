@@ -85,10 +85,16 @@ const AuthService = (() => {
     return cleaned;
   }
 
-  function clampElo(val, fallback = 1000) {
+  function parseValidElo(val) {
+    if (val === null || val === undefined || val === "") return null;
     const num = typeof val === "number" ? val : Number(val);
-    if (!Number.isFinite(num)) return fallback;
+    if (!Number.isFinite(num)) return null;
     return Math.max(100, Math.min(4000, Math.round(num)));
+  }
+
+  function clampElo(val, fallback = 1000) {
+    const parsed = parseValidElo(val);
+    return parsed !== null ? parsed : fallback;
   }
 
   function hasSupabaseConfig() {
@@ -113,7 +119,11 @@ const AuthService = (() => {
 
   function getActiveSession() {
     try {
-      return JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY)) || null;
+      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return null;
+      return parsed;
     } catch {
       return null;
     }
@@ -196,7 +206,7 @@ const AuthService = (() => {
     try {
       return await supabaseRequest(path, method, body, session.token, extraHeaders);
     } catch (err) {
-      if (err.status === 401 && session.refreshToken) {
+      if ((err.status === 401 || err.status === 403) && session.refreshToken) {
         const refreshed = await refreshSupabaseSession(session);
         if (refreshed) {
           Object.assign(session, refreshed);
@@ -349,6 +359,11 @@ const AuthService = (() => {
   async function fetchCloudProfile(session) {
     if (!session) return null;
     if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
+      if (session.refreshToken) {
+        const refreshed = await refreshSupabaseSession(session);
+        if (refreshed) Object.assign(session, refreshed);
+      }
+
       const rows = await authedSupabaseRequest(
         session,
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}&select=*`,
@@ -356,9 +371,14 @@ const AuthService = (() => {
       ).catch(() => null);
 
       if (!Array.isArray(rows) || !rows[0]) return null;
+      const safeName = sanitizeUsername(rows[0].username, session.email || "");
+      if (safeName !== session.username) {
+        session.username = safeName;
+        setActiveSession(session);
+      }
       return {
         ...rows[0],
-        username: sanitizeUsername(rows[0].username, session.email || ""),
+        username: safeName,
         elo: clampElo(rows[0].elo, 1000)
       };
     }
@@ -370,21 +390,29 @@ const AuthService = (() => {
   async function fetchLeaderboardEntries(session) {
     let rawList = [];
 
-    if (hasSupabaseConfig() && session && session.mode === "supabase") {
+    if (hasSupabaseConfig()) {
       try {
-        const rows = await authedSupabaseRequest(
-          session,
-          `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
-          "GET"
-        );
+        const rows = session && session.mode === "supabase"
+          ? await authedSupabaseRequest(
+              session,
+              `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
+              "GET"
+            )
+          : await supabaseRequest(
+              `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`,
+              "GET",
+              null,
+              null
+            );
 
         if (Array.isArray(rows)) {
           rawList = rows.map((r) => {
             const hasBadName = typeof r.username === "string" && containsProfanityOrSlur(r.username);
+            const eloVal = parseValidElo(r.elo);
             return {
               id: r.id || "",
               username: hasBadName ? "" : (r.username ? sanitizeUsername(r.username, "") : ""),
-              elo: typeof r.elo === "number" && Number.isFinite(r.elo) ? clampElo(r.elo) : ""
+              elo: eloVal !== null ? eloVal : ""
             };
           });
         }
@@ -397,23 +425,24 @@ const AuthService = (() => {
       const accounts = loadLocalAccounts();
       rawList = Object.values(accounts).map((acc, idx) => {
         const hasBadName = typeof acc.username === "string" && containsProfanityOrSlur(acc.username);
+        const eloVal = parseValidElo(acc.elo);
         return {
           id: acc.email || `local_${idx}`,
           username: hasBadName ? "" : (acc.username ? sanitizeUsername(acc.username, acc.email || "") : ""),
-          elo: typeof acc.elo === "number" && Number.isFinite(acc.elo) ? clampElo(acc.elo) : ""
+          elo: eloVal !== null ? eloVal : ""
         };
       });
 
       const currentId = (session && (session.userId || session.email)) || "local_player";
       if (!rawList.some((x) => x.id === currentId || (session && session.email && x.id === session.email))) {
-        const parsed = parseInt(localStorage.getItem("eloforge_rating"), 10);
+        const parsed = parseValidElo(localStorage.getItem("eloforge_rating"));
         const displayName = session && session.username
           ? sanitizeUsername(session.username, session.email || "")
           : "Player";
         rawList.push({
           id: currentId,
           username: displayName,
-          elo: Number.isFinite(parsed) ? clampElo(parsed) : 1000
+          elo: parsed !== null ? parsed : 1000
         });
       }
     }
