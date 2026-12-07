@@ -187,6 +187,12 @@ function renderEloSparkline() {
 async function init() {
   setupEventListeners();
   applyBoardTheme(localStorage.getItem('eloforge_board_theme') || 'dark');
+
+  const savedRating = parseInt(localStorage.getItem('eloforge_rating'), 10);
+  if (Number.isFinite(savedRating) && savedRating >= 100 && savedRating <= 4000) {
+    userRating = savedRating;
+  }
+
   renderBoard();
 
   try {
@@ -195,11 +201,13 @@ async function init() {
       if (activeSession) {
         activeSession.username = AuthService.sanitizeUsername(activeSession.username, activeSession.email || "");
         const cloudProfile = await AuthService.fetchCloudProfile(activeSession);
-        if (cloudProfile) applyCloudProfile(cloudProfile);
+        if (cloudProfile && cloudProfile.elo !== undefined && cloudProfile.elo !== null) {
+          applyCloudProfile(cloudProfile);
+        }
       }
     }
-  } catch {
-    // Keep local state if offline or unauthenticated
+  } catch (err) {
+    console.warn("Cloud profile load skipped:", err);
   }
 
   recordEloPoint(userRating);
@@ -215,38 +223,42 @@ async function init() {
 function applyCloudProfile(profile) {
   if (!profile || typeof profile !== 'object') return;
 
-  const rawElo = profile.elo !== undefined && profile.elo !== null ? Number(profile.elo) : NaN;
-  if (Number.isFinite(rawElo)) {
-    const cloudElo = Math.max(100, Math.min(4000, Math.round(rawElo)));
-    userRating = (cloudElo === 1000 && userRating > 1000) ? userRating : cloudElo;
+  const rawElo = Number(profile.elo);
+  if (Number.isFinite(rawElo) && rawElo >= 100 && rawElo <= 4000) {
+    const cloudElo = Math.round(rawElo);
+    const localStored = parseInt(localStorage.getItem('eloforge_rating'), 10);
+    const bestLocal = Number.isFinite(localStored) ? Math.max(userRating, localStored) : userRating;
+
+    userRating = (cloudElo === 1000 && bestLocal > 1000) ? bestLocal : cloudElo;
     recordEloPoint(userRating);
+    localStorage.setItem('eloforge_rating', String(userRating));
   }
 
   const solved = profile.solved_drills ?? profile.solvedDrills;
   const review = profile.review_queue ?? profile.reviewQueue;
   if (Array.isArray(solved) && solved.length > 0) {
     solvedDrills = Array.from(new Set([...solvedDrills, ...solved]));
-  } else if (Array.isArray(solved) && solvedDrills.length === 0) {
-    solvedDrills = solved;
   }
-
   if (Array.isArray(review) && review.length > 0) {
     reviewQueue = Array.from(new Set([...reviewQueue, ...review]));
-  } else if (Array.isArray(review) && reviewQueue.length === 0) {
-    reviewQueue = review;
   }
 
-  localStorage.setItem('eloforge_rating', String(userRating));
   localStorage.setItem('eloforge_solved', JSON.stringify(solvedDrills));
   localStorage.setItem('eloforge_review', JSON.stringify(reviewQueue));
 }
 
 async function persistUserProgress() {
-  userRating = Math.max(100, Math.min(4000, Math.round(Number(userRating) || 1000)));
+  const num = Number(userRating);
+  userRating = Number.isFinite(num) ? Math.max(100, Math.min(4000, Math.round(num))) : 1000;
   recordEloPoint(userRating);
-  localStorage.setItem('eloforge_rating', String(userRating));
-  localStorage.setItem('eloforge_solved', JSON.stringify(solvedDrills));
-  localStorage.setItem('eloforge_review', JSON.stringify(reviewQueue));
+
+  try {
+    localStorage.setItem('eloforge_rating', String(userRating));
+    localStorage.setItem('eloforge_solved', JSON.stringify(solvedDrills));
+    localStorage.setItem('eloforge_review', JSON.stringify(reviewQueue));
+  } catch (err) {
+    console.warn("localStorage write failed:", err);
+  }
 
   if (activeSession && window.AuthService) {
     await AuthService.syncProgress(activeSession, {
