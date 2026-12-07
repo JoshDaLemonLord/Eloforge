@@ -179,8 +179,8 @@ function renderEloSparkline() {
 
   const lastPoint = coords[coords.length - 1].split(',');
   svg.innerHTML = `
-    <polyline fill="none" stroke="rgba(98, 153, 36, 0.9)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${coords.join(' ')}" />
-    <circle cx="${lastPoint[0]}" cy="${lastPoint[1]}" r="3.5" fill="#81b64c" />
+    <polyline fill="none" stroke="rgba(99, 102, 241, 0.9)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${coords.join(' ')}" />
+    <circle cx="${lastPoint[0]}" cy="${lastPoint[1]}" r="3.5" fill="#818cf8" />
   `;
 }
 
@@ -279,7 +279,7 @@ async function persistUserProgress() {
 
 function applyBoardTheme(themeName) {
   const valid = themeName === 'light' ? 'light' : 'dark';
-  document.body.classList.remove('theme-dark', 'theme-light', 'theme-classic', 'theme-emerald', 'theme-slate', 'theme-solar');
+  document.body.classList.remove('theme-dark', 'theme-light');
   document.body.classList.add(`theme-${valid}`);
   const btnEl = document.getElementById('btn-theme');
   if (btnEl) {
@@ -381,6 +381,11 @@ function setupEventListeners() {
   boardEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAuthModal();
+      closePromotionModal(null);
+      return;
+    }
     if (e.target.tagName === 'INPUT') return;
     if (e.key.toLowerCase() === 'h') giveHint();
     if (e.key.toLowerCase() === 'f') { boardFlipped = !boardFlipped; renderAllArrows(); renderBoard(); }
@@ -745,7 +750,9 @@ function loadCustomFen() {
   const fenStr = document.getElementById('fen-input').value.trim().slice(0, 120);
   if (!fenStr) return;
   if (!game.load(fenStr)) {
-    alert("Invalid FEN string!");
+    const banner = document.getElementById('play-coach-banner');
+    banner.className = 'move-analysis-banner blunder';
+    banner.textContent = "Invalid FEN string. Please check the notation and try again.";
     return;
   }
   stopClock();
@@ -757,9 +764,12 @@ function loadCustomFen() {
   moveRecords = [];
   viewMoveIndex = -1;
   moveListEl.innerHTML = '';
+  toggleHistoryNavButtons(false);
+  document.getElementById('post-game-card').classList.add('hidden');
   playerColor = game.turn();
   boardFlipped = playerColor === 'b';
   playerLabelEl.textContent = playerColor === 'w' ? "You (White)" : "You (Black)";
+  updateOpponentLabel();
   renderBoard();
 }
 
@@ -1180,11 +1190,13 @@ async function makeBotMove(sessionToken = gameSessionId) {
 }
 
 function undoMove() {
-  if (currentMode !== 'play' || moveRecords.length < 2 || isBotThinking) return;
+  if (currentMode !== 'play' || moveRecords.length === 0 || isBotThinking) return;
   gameSessionId++;
-  game.undo();
-  game.undo();
-  moveRecords.splice(-2, 2);
+  const steps = moveRecords.length >= 2 && game.turn() === playerColor ? 2 : 1;
+  for (let i = 0; i < steps; i++) {
+    game.undo();
+    moveRecords.pop();
+  }
   viewMoveIndex = -1;
   selectedSquare = null;
   lastMove = moveRecords.length ? moveRecords[moveRecords.length - 1].move : null;
