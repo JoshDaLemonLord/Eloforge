@@ -2,7 +2,6 @@
 const ChessEngine = (() => {
   const PIECE_VALUES = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 20000 };
 
-  // Piece-square tables indexed from White's perspective (row 0 = rank 8, row 7 = rank 1)
   const PST = {
     p: [
       [  0,   0,   0,   0,   0,   0,   0,   0],
@@ -159,7 +158,6 @@ const ChessEngine = (() => {
       }
     }
 
-    // Bishop pair bonus in open/semi-open positions
     if (whiteBishops >= 2) total += 25;
     if (blackBishops >= 2) total -= 25;
 
@@ -169,7 +167,6 @@ const ChessEngine = (() => {
   function scoreMoveHeuristic(move) {
     let score = 0;
     if (move.captured) {
-      // MVV-LVA: prioritize capturing high-value pieces with low-value pieces
       score += 10 * PIECE_VALUES[move.captured] - PIECE_VALUES[move.piece];
     }
     if (move.promotion) {
@@ -207,7 +204,6 @@ const ChessEngine = (() => {
 
       const captures = getOrderedMoves(gameInstance, true);
       for (const move of captures) {
-        // Delta pruning guard: skip hopeless captures unless promoting
         if (!move.promotion && standPat + PIECE_VALUES[move.captured] + 150 < alpha) {
           continue;
         }
@@ -306,7 +302,6 @@ const ChessEngine = (() => {
     }
 
     const lastMove = history[history.length - 1];
-    // Walk backward up to 8 plies to detect recent position repetition
     const stepsBack = Math.min(history.length, 8);
     const undone = [];
     for (let i = 0; i < stepsBack; i++) {
@@ -340,7 +335,6 @@ const ChessEngine = (() => {
 
       let sideScore = isWhite ? rawEval : -rawEval;
 
-      // Penalize repeating recent positions or shuffling the same piece back-and-forth when ahead/equal
       const repeatsRecent = recentKeys.has(resultKey);
       const isBackAndForth = Boolean(
         lastMove &&
@@ -364,7 +358,6 @@ const ChessEngine = (() => {
 
     scored.sort((a, b) => b.sideScore - a.sideScore);
 
-    // Occasional calibrated inaccuracy/blunder at lower Elo, biased away from repetitive shuffles
     if (Math.random() < profile.blunderChance && scored.length > 2) {
       const nonRepetitive = scored.slice(1, Math.min(scored.length, 6))
         .filter((item) => !item.repeatsRecent && !item.isBackAndForth);
@@ -377,7 +370,6 @@ const ChessEngine = (() => {
     const preferred = nearBest.filter((item) => !item.repeatsRecent && !item.isBackAndForth);
     const candidates = preferred.length > 0 ? preferred : nearBest;
 
-    // Weight slightly toward higher-scoring moves within the noise window
     const weights = candidates.map((_, idx) => Math.max(1, candidates.length - idx));
     const totalWeight = weights.reduce((acc, w) => acc + w, 0);
     let pick = Math.random() * totalWeight;
