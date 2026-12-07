@@ -2,9 +2,17 @@
 const game = new Chess();
 let currentMode = 'play';
 let userRating = parseInt(localStorage.getItem('eloforge_rating'), 10) || 1000;
+let eloHistory = JSON.parse(localStorage.getItem('eloforge_elo_history') || '[]');
+if (!Array.isArray(eloHistory) || eloHistory.length === 0) {
+  eloHistory = [userRating];
+}
+
 let solvedDrills = JSON.parse(localStorage.getItem('eloforge_solved') || '[]');
 let reviewQueue = JSON.parse(localStorage.getItem('eloforge_review') || '[]');
 let customBlunderDrills = JSON.parse(localStorage.getItem('eloforge_blunder_drills') || '[]');
+let streakState = JSON.parse(localStorage.getItem('eloforge_streak') || '{"count":0,"lastDate":""}');
+let isCustomFenGame = false;
+let pendingPromotion = null;
 
 let activeSession = null;
 let authIsRegisterMode = false;
@@ -128,8 +136,44 @@ const moveListEl = document.getElementById('move-list');
 const evalFillEl = document.getElementById('eval-bar-fill');
 const evalScoreEl = document.getElementById('eval-score');
 
+function getTodayIsoDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function recordDailyActivity() {
+  const today = getTodayIsoDate();
+  if (streakState.lastDate === today) {
+    updateStreakUI();
+    return;
+  }
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  if (streakState.lastDate === yesterday) {
+    streakState.count = (streakState.count || 0) + 1;
+  } else {
+    streakState.count = 1;
+  }
+  streakState.lastDate = today;
+  localStorage.setItem('eloforge_streak', JSON.stringify(streakState));
+  updateStreakUI();
+}
+
+function updateStreakUI() {
+  const badge = document.getElementById('streak-badge');
+  if (badge) badge.textContent = `🔥 ${streakState.count || 0}d`;
+}
+
+function recordEloPoint(ratingVal) {
+  const clean = Math.max(100, Math.min(4000, Math.round(Number(ratingVal) || 1000)));
+  if (eloHistory[eloHistory.length - 1] !== clean) {
+    eloHistory.push(clean);
+    eloHistory = eloHistory.slice(-25);
+    localStorage.setItem('eloforge_elo_history', JSON.stringify(eloHistory));
+  }
+}
+
 async function init() {
   setupEventListeners();
+  applyBoardTheme(localStorage.getItem('eloforge_board_theme') || 'classic');
   renderBoard();
 
   try {
@@ -143,7 +187,9 @@ async function init() {
     // Keep local state if offline or unauthenticated
   }
 
+  recordEloPoint(userRating);
   updateAccountUI();
+  updateStreakUI();
   ratingEl.textContent = userRating;
   updateOpponentLabel();
   updateMasteryUI();
@@ -152,7 +198,10 @@ async function init() {
 }
 
 function applyCloudProfile(profile) {
-  if (typeof profile.elo === 'number') userRating = Math.max(100, Math.min(4000, Math.round(profile.elo)));
+  if (typeof profile.elo === 'number') {
+    userRating = Math.max(100, Math.min(4000, Math.round(profile.elo)));
+    recordEloPoint(userRating);
+  }
   const solved = profile.solved_drills || profile.solvedDrills;
   const review = profile.review_queue || profile.reviewQueue;
   if (Array.isArray(solved)) solvedDrills = solved;
@@ -165,6 +214,7 @@ function applyCloudProfile(profile) {
 
 async function persistUserProgress() {
   userRating = Math.max(100, Math.min(4000, Math.round(Number(userRating) || 1000)));
+  recordEloPoint(userRating);
   localStorage.setItem('eloforge_rating', userRating);
   localStorage.setItem('eloforge_solved', JSON.stringify(solvedDrills));
   localStorage.setItem('eloforge_review', JSON.stringify(reviewQueue));
@@ -178,10 +228,23 @@ async function persistUserProgress() {
   }
 }
 
+function applyBoardTheme(themeName) {
+  const valid = ['classic', 'emerald', 'slate'].includes(themeName) ? themeName : 'classic';
+  document.body.classList.remove('theme-classic', 'theme-emerald', 'theme-slate');
+  document.body.classList.add(`theme-${valid}`);
+  const selectEl = document.getElementById('board-theme');
+  if (selectEl) selectEl.value = valid;
+  localStorage.setItem('eloforge_board_theme', valid);
+}
+
 function setupEventListeners() {
   document.getElementById('tab-play').addEventListener('click', () => switchMode('play'));
   document.getElementById('tab-practice').addEventListener('click', () => switchMode('practice'));
   document.getElementById('tab-leaderboard').addEventListener('click', () => switchMode('leaderboard'));
+
+  document.getElementById('board-theme').addEventListener('change', (e) => {
+    applyBoardTheme(e.target.value);
+  });
 
   document.getElementById('btn-refresh-leaderboard').addEventListener('click', () => {
     const now = Date.now();
@@ -220,6 +283,15 @@ function setupEventListeners() {
     closeAuthModal();
   });
 
+  document.querySelectorAll('.promo-choice').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const piece = btn.dataset.promo || 'q';
+      closePromotionModal(piece);
+    });
+  });
+  document.getElementById('btn-close-promo').addEventListener('click', () => closePromotionModal(null));
+
+  document.getElementById('btn-copy-pgn').addEventListener('click', copyGamePgn);
   document.getElementById('btn-reset').addEventListener('click', startNewGame);
   document.getElementById('btn-undo').addEventListener('click', undoMove);
   document.getElementById('btn-flip').addEventListener('click', () => {
@@ -263,6 +335,16 @@ function setupEventListeners() {
   });
 }
 
+function copyGamePgn() {
+  const pgn = game.pgn({ max_width: 80, newline_char: '\n' }) || '[Event "EloForge Match"]\n*';
+  navigator.clipboard?.writeText(pgn).then(() => {
+    const btn = document.getElementById('btn-copy-pgn');
+    const prev = btn.textContent;
+    btn.textContent = '✓ Copied!';
+    setTimeout(() => { btn.textContent = prev; }, 1400);
+  }).catch(() => {});
+}
+
 function openAuthModal() {
   updateAccountUI();
   document.getElementById('auth-status-msg').textContent = '';
@@ -289,9 +371,8 @@ async function handleAuthSubmit(e) {
   const msgEl = document.getElementById('auth-status-msg');
 
   try {
-    if (authIsRegisterMode && AuthService.containsProfanityOrSlur(username)) {
-      msgEl.textContent = "Username contains blocked or inappropriate characters/words.";
-      return;
+    if (authIsRegisterMode) {
+      AuthService.sanitizeUsername(username, email);
     }
 
     msgEl.textContent = "Connecting...";
@@ -326,6 +407,11 @@ function updateAccountUI() {
   const labelEl = document.getElementById('account-label');
   const loggedOutBox = document.getElementById('auth-logged-out');
   const loggedInBox = document.getElementById('auth-logged-in');
+  const trendEl = document.getElementById('profile-elo-trend');
+
+  if (trendEl) {
+    trendEl.textContent = `Recent Elo Path: ${eloHistory.slice(-6).join(' → ')}`;
+  }
 
   if (activeSession) {
     labelEl.textContent = activeSession.username;
@@ -514,6 +600,8 @@ function startNewGame() {
   stopClock();
   clearAnnotations();
   game.reset();
+  isCustomFenGame = false;
+  pendingPromotion = null;
   selectedSquare = null;
   lastMove = null;
   moveRecords = [];
@@ -570,6 +658,8 @@ function loadCustomFen() {
   }
   stopClock();
   clearAnnotations();
+  isCustomFenGame = true;
+  pendingPromotion = null;
   selectedSquare = null;
   lastMove = null;
   moveRecords = [];
@@ -776,6 +866,77 @@ function handleGlobalPointerUp(e) {
   }
 }
 
+function isPromotionMove(fromSq, toSq) {
+  const piece = game.get(fromSq);
+  if (!piece || piece.type !== 'p') return false;
+  const targetRank = toSq[1];
+  const isPromoRank = (piece.color === 'w' && targetRank === '8') || (piece.color === 'b' && targetRank === '1');
+  if (!isPromoRank) return false;
+  return game.moves({ square: fromSq, verbose: true }).some((m) => m.to === toSq && m.promotion);
+}
+
+function openPromotionModal(fromSq, toSq, fenBefore, evalBefore, activePlayerColor) {
+  pendingPromotion = { fromSq, toSq, fenBefore, evalBefore, activePlayerColor };
+  document.getElementById('promotion-modal').classList.remove('hidden');
+}
+
+function closePromotionModal(promotionPiece) {
+  document.getElementById('promotion-modal').classList.add('hidden');
+  const ctx = pendingPromotion;
+  pendingPromotion = null;
+  if (!ctx) return;
+  if (!promotionPiece) {
+    selectedSquare = null;
+    renderBoard();
+    return;
+  }
+  commitPlayerMove(ctx.fromSq, ctx.toSq, promotionPiece, ctx.fenBefore, ctx.evalBefore, ctx.activePlayerColor);
+}
+
+function commitPlayerMove(fromSq, toSq, promotionPiece, fenBefore, evalBefore, activePlayerColor) {
+  const move = game.move({ from: fromSq, to: toSq, promotion: promotionPiece || 'q' });
+  if (!move) {
+    renderBoard();
+    return;
+  }
+
+  clearAnnotations();
+  selectedSquare = null;
+  lastMove = move;
+  playMoveSound(move);
+  recordDailyActivity();
+
+  if (timeControlSeconds > 0 && currentMode === 'play') {
+    if (activePlayerColor === 'w') whiteTime += incrementSeconds;
+    else blackTime += incrementSeconds;
+    updateClockDisplay();
+  }
+
+  renderBoard();
+
+  if (currentMode === 'play') {
+    const evalAfter = ChessEngine.evaluateBoard(game);
+    const analysis = ChessEngine.classifyMove(evalBefore, evalAfter, activePlayerColor);
+    updatePlayBanner(analysis);
+
+    moveRecords.push({ move, analysis, fenAfter: game.fen() });
+    renderMoveHistory();
+
+    if (analysis.css === 'blunder') {
+      saveBlunderDrill(fenBefore, move.san, activePlayerColor);
+    }
+
+    if (!game.game_over()) {
+      statusEl.textContent = "Bot is thinking...";
+      setTimeout(makeBotMove, 260);
+    } else {
+      handleGameEnd();
+    }
+  } else {
+    evaluateDrillMove(move);
+  }
+}
+
 function handleSquareClick(square) {
   if (visionActive) {
     evaluateVisionClick(square);
@@ -794,43 +955,15 @@ function handleSquareClick(square) {
   if (selectedSquare) {
     const fenBefore = game.fen();
     const evalBefore = ChessEngine.evaluateBoard(game);
-    const move = game.move({ from: selectedSquare, to: square, promotion: 'q' });
 
-    if (move) {
-      clearAnnotations();
-      selectedSquare = null;
-      lastMove = move;
-      playMoveSound(move);
+    if (isPromotionMove(selectedSquare, square)) {
+      openPromotionModal(selectedSquare, square, fenBefore, evalBefore, activePlayerColor);
+      return;
+    }
 
-      if (timeControlSeconds > 0 && currentMode === 'play') {
-        if (activePlayerColor === 'w') whiteTime += incrementSeconds;
-        else blackTime += incrementSeconds;
-        updateClockDisplay();
-      }
-
-      renderBoard();
-
-      if (currentMode === 'play') {
-        const evalAfter = ChessEngine.evaluateBoard(game);
-        const analysis = ChessEngine.classifyMove(evalBefore, evalAfter, activePlayerColor);
-        updatePlayBanner(analysis);
-
-        moveRecords.push({ move, analysis, fenAfter: game.fen() });
-        renderMoveHistory();
-
-        if (analysis.css === 'blunder') {
-          saveBlunderDrill(fenBefore, move.san, activePlayerColor);
-        }
-
-        if (!game.game_over()) {
-          statusEl.textContent = "Bot is thinking...";
-          setTimeout(makeBotMove, 260);
-        } else {
-          handleGameEnd();
-        }
-      } else {
-        evaluateDrillMove(move);
-      }
+    const legal = game.moves({ square: selectedSquare, verbose: true }).some((m) => m.to === square);
+    if (legal) {
+      commitPlayerMove(selectedSquare, square, 'q', fenBefore, evalBefore, activePlayerColor);
       return;
     }
   }
@@ -1046,6 +1179,7 @@ function showPostGameSummary(resultText) {
 }
 
 function adjustRating(scoreResult) {
+  if (isCustomFenGame) return 0;
   const botElo = getEffectiveBotElo();
   const delta = ChessEngine.calculateEloChange(userRating, botElo, scoreResult);
   userRating = Math.max(100, Math.min(4000, userRating + delta));
@@ -1221,6 +1355,7 @@ function evaluateDrillMove(move) {
 
 function completeDrill(drill) {
   AudioFX.success();
+  recordDailyActivity();
   const feedbackEl = document.getElementById('coach-feedback');
   feedbackEl.className = 'feedback success';
   feedbackEl.innerHTML = `<strong>Mastered!</strong> ${drill.explanation}`;
@@ -1303,6 +1438,7 @@ function updateMasteryUI() {
 
 function startVisionDrill() {
   stopVisionDrill();
+  recordDailyActivity();
   visionActive = true;
   visionTimeLeft = 60;
   visionScore = 0;
