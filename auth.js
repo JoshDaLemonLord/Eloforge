@@ -29,7 +29,6 @@ const AuthService = (() => {
     return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
-  // Compile the fixed term list once; username checks run repeatedly during leaderboard mapping.
   const BLOCKED_PATTERNS = BLOCKED_TERMS
     .map((term) => term.toLowerCase().trim())
     .filter(Boolean)
@@ -223,10 +222,13 @@ const AuthService = (() => {
     }
   }
 
-  async function signUp(email, password, username) {
+  async function signUp(email, password, username, startingElo = null) {
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = sanitizeUsername(username, cleanEmail);
-    const localElo = clampElo(parseInt(localStorage.getItem("eloforge_rating"), 10), 1000);
+    const localElo = clampElo(
+      startingElo !== null ? startingElo : parseInt(localStorage.getItem("eloforge_rating"), 10),
+      1000
+    );
 
     if (hasSupabaseConfig()) {
       const authData = await supabaseRequest("/auth/v1/signup", "POST", {
@@ -247,6 +249,20 @@ const AuthService = (() => {
         updated_at: new Date().toISOString()
       };
 
+      if (userId) {
+        const accounts = loadLocalAccounts();
+        accounts[cleanEmail] = {
+          userId,
+          email: cleanEmail,
+          username: cleanName,
+          elo: localElo,
+          solvedDrills: [],
+          reviewQueue: [],
+          updatedAt: Date.now()
+        };
+        saveLocalAccounts(accounts);
+      }
+
       if (userId && token) {
         await supabaseRequest(
           "/rest/v1/chess_profiles",
@@ -254,7 +270,7 @@ const AuthService = (() => {
           defaultProfile,
           token,
           { Prefer: "resolution=merge-duplicates" }
-        ).catch(() => {});
+        ).catch((err) => console.warn("Initial cloud profile upsert failed:", err));
 
         const session = {
           mode: "supabase",
@@ -315,16 +331,21 @@ const AuthService = (() => {
         token
       ).catch(() => []);
 
+      const accounts = loadLocalAccounts();
+      const cachedLocal = accounts[cleanEmail];
       let profile = rows[0];
+
       if (!profile) {
-        const localElo = clampElo(parseInt(localStorage.getItem("eloforge_rating"), 10), 1000);
-        const localSolved = JSON.parse(localStorage.getItem("eloforge_solved") || "[]");
-        const localReview = JSON.parse(localStorage.getItem("eloforge_review") || "[]");
+        const fallbackElo = cachedLocal
+          ? clampElo(cachedLocal.elo, 1000)
+          : clampElo(parseInt(localStorage.getItem("eloforge_rating"), 10), 1000);
+        const localSolved = cachedLocal?.solvedDrills || JSON.parse(localStorage.getItem("eloforge_solved") || "[]");
+        const localReview = cachedLocal?.reviewQueue || JSON.parse(localStorage.getItem("eloforge_review") || "[]");
 
         profile = {
           id: userId,
           username,
-          elo: localElo,
+          elo: fallbackElo,
           solved_drills: Array.isArray(localSolved) ? localSolved : [],
           review_queue: Array.isArray(localReview) ? localReview : [],
           updated_at: new Date().toISOString()
@@ -335,18 +356,33 @@ const AuthService = (() => {
           profile,
           token,
           { Prefer: "resolution=merge-duplicates" }
-        ).catch(() => {});
+        ).catch((err) => console.warn("Cloud profile create on sign-in failed:", err));
       } else {
+        const cloudElo = clampElo(profile.elo, 1000);
+        const cachedElo = cachedLocal ? clampElo(cachedLocal.elo, 1000) : cloudElo;
+        const resolvedElo = cloudElo === 1000 && cachedElo > 1000 ? cachedElo : cloudElo;
         profile = {
           ...profile,
           username: sanitizeUsername(profile.username, cleanEmail),
-          elo: clampElo(profile.elo, 1000)
+          elo: resolvedElo
         };
       }
 
-      const session = { mode: "supabase", userId, email: cleanEmail, username, token, refreshToken };
+      accounts[cleanEmail] = {
+        ...(cachedLocal || {}),
+        userId,
+        email: cleanEmail,
+        username: profile.username,
+        elo: profile.elo,
+        solvedDrills: profile.solved_drills || [],
+        reviewQueue: profile.review_queue || [],
+        updatedAt: Date.now()
+      };
+      saveLocalAccounts(accounts);
+
+      const session = { mode: "supabase", userId, email: cleanEmail, username: profile.username, token, refreshToken };
       setActiveSession(session);
-      return { session, profile };
+      return { session, profile, needsEmailConfirm: false };
     }
 
     const accounts = loadLocalAccounts();
@@ -359,14 +395,15 @@ const AuthService = (() => {
     const safeElo = clampElo(acc.elo, 1000);
     const session = { mode: "local", email: cleanEmail, username: safeUsername };
     setActiveSession(session);
-    return { session, profile: { ...acc, username: safeUsername, elo: safeElo } };
+    return { session, profile: { ...acc, username: safeUsername, elo: safeElo }, needsEmailConfirm: false };
   }
 
   async function fetchCloudProfile(session) {
     if (!session) return null;
+    const accounts = loadLocalAccounts();
+    const localCopy = session.email ? accounts[session.email] || null : null;
+
     if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
-      // Keep the persisted session usable. Only refresh after a real 401/403,
-      // so a reload does not rotate the refresh token unnecessarily.
       const rows = await authedSupabaseRequest(
         session,
         `/rest/v1/chess_profiles?id=eq.${encodeURIComponent(session.userId)}&select=*`,
@@ -376,21 +413,25 @@ const AuthService = (() => {
         return null;
       });
 
-      if (!Array.isArray(rows) || !rows[0]) return null;
-      const safeName = sanitizeUsername(rows[0].username, session.email || "");
-      if (safeName !== session.username) {
-        session.username = safeName;
-        setActiveSession(session);
+      if (Array.isArray(rows) && rows[0]) {
+        const safeName = sanitizeUsername(rows[0].username, session.email || "");
+        if (safeName !== session.username) {
+          session.username = safeName;
+          setActiveSession(session);
+        }
+        const cloudElo = clampElo(rows[0].elo, 1000);
+        const localElo = localCopy ? clampElo(localCopy.elo, 1000) : cloudElo;
+        const resolvedElo = cloudElo === 1000 && localElo > 1000 ? localElo : cloudElo;
+
+        return {
+          ...rows[0],
+          username: safeName,
+          elo: resolvedElo
+        };
       }
-      return {
-        ...rows[0],
-        username: safeName,
-        elo: clampElo(rows[0].elo, 1000)
-      };
     }
 
-    const accounts = loadLocalAccounts();
-    return accounts[session.email] || null;
+    return localCopy;
   }
 
   async function fetchLeaderboardEntries(session) {
@@ -458,6 +499,21 @@ const AuthService = (() => {
     if (!session) return;
     const safeElo = clampElo(progressData.elo, 1000);
 
+    const accounts = loadLocalAccounts();
+    if (session.email) {
+      accounts[session.email] = {
+        ...(accounts[session.email] || {}),
+        userId: session.userId || accounts[session.email]?.userId,
+        email: session.email,
+        username: sanitizeUsername(session.username, session.email),
+        elo: safeElo,
+        solvedDrills: progressData.solvedDrills,
+        reviewQueue: progressData.reviewQueue,
+        updatedAt: Date.now()
+      };
+      saveLocalAccounts(accounts);
+    }
+
     if (session.mode === "supabase" && hasSupabaseConfig() && session.userId) {
       await authedSupabaseRequest(
         session,
@@ -472,20 +528,7 @@ const AuthService = (() => {
           updated_at: new Date().toISOString()
         },
         { Prefer: "resolution=merge-duplicates" }
-      ).catch((err) => console.warn("syncProgress failed:", err));
-      return;
-    }
-
-    const accounts = loadLocalAccounts();
-    if (accounts[session.email]) {
-      accounts[session.email] = {
-        ...accounts[session.email],
-        elo: safeElo,
-        solvedDrills: progressData.solvedDrills,
-        reviewQueue: progressData.reviewQueue,
-        updatedAt: Date.now()
-      };
-      saveLocalAccounts(accounts);
+      ).catch((err) => console.warn("syncProgress cloud write failed (saved locally):", err));
     }
   }
 
