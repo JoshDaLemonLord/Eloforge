@@ -435,7 +435,28 @@ const AuthService = (() => {
   }
 
   async function fetchLeaderboardEntries(session) {
-    let rawList = [];
+    const byId = new Map();
+
+    function addEntry(raw) {
+      if (!raw || typeof raw !== "object") return;
+      const eloVal = parseValidElo(raw.elo);
+      if (eloVal === null) return;
+
+      const rawName = typeof raw.username === "string" ? raw.username : "";
+      if (rawName && containsProfanityOrSlur(rawName)) return;
+
+      const safeName = sanitizeUsername(rawName, raw.email || "");
+      const key = String(raw.id || raw.email || safeName).toLowerCase();
+
+      const existing = byId.get(key);
+      if (!existing || eloVal > existing.elo) {
+        byId.set(key, {
+          id: raw.id || raw.email || key,
+          username: safeName,
+          elo: eloVal
+        });
+      }
+    }
 
     if (hasSupabaseConfig()) {
       const leaderboardPath = `/rest/v1/chess_profiles?select=id,username,elo&order=elo.desc.nullslast&limit=500`;
@@ -445,54 +466,34 @@ const AuthService = (() => {
           : await supabaseRequest(leaderboardPath, "GET");
 
         if (Array.isArray(rows)) {
-          rawList = rows.map((r) => {
-            const hasBadName = typeof r.username === "string" && containsProfanityOrSlur(r.username);
-            const eloVal = parseValidElo(r.elo);
-            return {
-              id: r.id || "",
-              username: hasBadName ? "" : (r.username ? sanitizeUsername(r.username, "") : ""),
-              elo: eloVal !== null ? eloVal : ""
-            };
-          });
+          rows.forEach(addEntry);
         }
       } catch (err) {
         console.warn("Supabase leaderboard query fallback:", err);
       }
     }
 
-    if (rawList.length === 0) {
-      const accounts = loadLocalAccounts();
-      rawList = Object.values(accounts).map((acc, idx) => {
-        const hasBadName = typeof acc.username === "string" && containsProfanityOrSlur(acc.username);
-        const eloVal = parseValidElo(acc.elo);
-        return {
-          id: acc.email || `local_${idx}`,
-          username: hasBadName ? "" : (acc.username ? sanitizeUsername(acc.username, acc.email || "") : ""),
-          elo: eloVal !== null ? eloVal : ""
-        };
+    const accounts = loadLocalAccounts();
+    Object.values(accounts).forEach((acc, idx) => {
+      addEntry({
+        id: acc.userId || acc.email || `local_${idx}`,
+        email: acc.email || "",
+        username: acc.username || "Player",
+        elo: acc.elo
       });
-
-      const currentId = (session && (session.userId || session.email)) || "local_player";
-      if (!rawList.some((x) => x.id === currentId || (session && session.email && x.id === session.email))) {
-        const parsed = parseValidElo(localStorage.getItem("eloforge_rating"));
-        const displayName = session && session.username
-          ? sanitizeUsername(session.username, session.email || "")
-          : "Player";
-        rawList.push({
-          id: currentId,
-          username: displayName,
-          elo: parsed !== null ? parsed : 1000
-        });
-      }
-    }
-
-    rawList.sort((a, b) => {
-      const aNum = typeof a.elo === "number" ? a.elo : -Infinity;
-      const bNum = typeof b.elo === "number" ? b.elo : -Infinity;
-      return bNum - aNum;
     });
 
-    return rawList;
+    const activeElo = parseValidElo(localStorage.getItem("eloforge_rating"));
+    if (activeElo !== null) {
+      addEntry({
+        id: (session && (session.userId || session.email)) || "current_player",
+        email: (session && session.email) || "",
+        username: (session && session.username) || "You",
+        elo: activeElo
+      });
+    }
+
+    return Array.from(byId.values()).sort((a, b) => b.elo - a.elo);
   }
 
   async function syncProgress(session, progressData) {
