@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="google" content="notranslate">
-  <title>EloForge — Precision Chess Training &amp; 1800 Academy</title>
+  <title>EloForge — Grandmaster Chess Club &amp; 1800 Academy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body class="theme-dark">
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -16,25 +16,29 @@
   <header class="top-nav">
     <div class="brand-cluster">
       <div class="logo">
-        <span class="logo-emblem">♚</span>
-        <span class="logo-text">EloForge</span>
-        <span class="badge-pro">1800 Studio</span>
+        <span class="logo-emblem" aria-hidden="true">♚</span>
+        <div class="logo-stack">
+          <span class="logo-text">EloForge</span>
+          <span class="logo-sub">CHESS CLUB &amp; STUDIO</span>
+        </div>
+        <span class="badge-pro">1800 Academy</span>
       </div>
       <nav class="tabs" aria-label="Primary Navigation">
-        <button id="tab-play" class="tab-btn active" type="button">⚔️ Play vs Bot</button>
+        <button id="tab-play" class="tab-btn active" type="button">⚔️ Rated Match</button>
         <button id="tab-practice" class="tab-btn" type="button">🎓 1800 Academy</button>
-        <button id="tab-leaderboard" class="tab-btn" type="button">🏆 Leaderboard</button>
+        <button id="tab-leaderboard" class="tab-btn" type="button">🏆 Club Ladder</button>
       </nav>
     </div>
 
     <div class="header-right">
       <button id="btn-theme" class="icon-btn" type="button" title="Toggle Dark / Daylight Theme" aria-label="Toggle Dark or Daylight Theme">☀️</button>
-      <button id="btn-sound" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+      <button id="btn-sound" class="icon-btn" type="button" title="Toggle Wood Piece Sound" aria-label="Toggle Sound">🔊</button>
       <button id="btn-account" class="account-btn" type="button" title="Sign in to sync Elo across devices">
         <span class="account-dot"></span>
         <span id="account-label">Sign In</span>
       </button>
       <div class="rating-badge" title="Your Current Elo Rating">
+        <span class="rating-crest" aria-hidden="true">♛</span>
         <span class="rating-label">ELO</span>
         <span id="user-rating" class="rating-value">1000</span>
       </div>
@@ -46,7 +50,7 @@
       <div class="player-bar top-bar">
         <div class="player-info">
           <div class="player-title-row">
-            <span class="role-chip bot-chip">AI</span>
+            <span class="role-chip bot-chip">ENGINE</span>
             <span id="opponent-name">EloForge Bot (1000 Elo) • Black</span>
           </div>
           <span id="top-captured" class="captured-row"></span>
@@ -63,16 +67,18 @@
           <span id="eval-score" class="eval-score">0.0</span>
         </div>
 
-        <div class="board-stage">
-          <div id="chessboard" class="chessboard"></div>
-          <svg id="board-arrows" class="board-arrows" viewBox="0 0 800 800"></svg>
+        <div class="board-bezel">
+          <div class="board-stage">
+            <div id="chessboard" class="chessboard"></div>
+            <svg id="board-arrows" class="board-arrows" viewBox="0 0 800 800"></svg>
+          </div>
         </div>
       </div>
 
       <div class="player-bar bottom-bar">
         <div class="player-info">
           <div class="player-title-row">
-            <span class="role-chip you-chip">YOU</span>
+            <span class="role-chip you-chip">PLAYER</span>
             <span id="player-label">You (White)</span>
           </div>
           <span id="bottom-captured" class="captured-row"></span>
@@ -82,7 +88,7 @@
           <button id="btn-nav-prev" class="btn secondary hidden" type="button" title="Previous Move">◀</button>
           <button id="btn-nav-next" class="btn secondary hidden" type="button" title="Next Move">▶</button>
           <button id="btn-nav-live" class="btn primary hidden" type="button" title="Return to Live Board">Live</button>
-          <button id="btn-undo" class="btn secondary" type="button" title="Take Back Move (Z)">↩ Undo</button>
+          <button id="btn-undo" class="btn secondary" type="button" title="Take Back Move (Z)">↩ Takeback</button>
           <button id="btn-flip" class="btn secondary" type="button" title="Flip Board (F)">⇅ Flip</button>
           <button id="btn-hint" class="btn secondary" type="button" title="Get Hint (H)">💡 Hint</button>
         </div>
@@ -98,7 +104,7 @@
           </div>
           <div class="header-actions-group">
             <button id="btn-resign" class="btn secondary" type="button" title="Resign Current Rated Game">🏳 Resign</button>
-            <button id="btn-reset" class="btn primary" type="button">✦ New Game</button>
+            <button id="btn-reset" class="btn primary" type="button">✦ New Match</button>
           </div>
         </div>
 
@@ -106,14 +112,14 @@
           <div class="control-group">
             <label for="play-color">Play As</label>
             <select id="play-color">
-              <option value="w" selected>White</option>
-              <option value="b">Black</option>
-              <option value="random">Random</option>
+              <option value="w" selected>♔ White</option>
+              <option value="b">♚ Black</option>
+              <option value="random">🎲 Random Side</option>
             </select>
           </div>
 
           <div class="control-group">
-            <label for="time-control">Time Control</label>
+            <label for="time-control">Tournament Clock</label>
             <select id="time-control">
               <option value="none" selected>Unlimited</option>
               <option value="300|0">5 min (Blitz)</option>
@@ -123,7 +129,7 @@
           </div>
 
           <div class="control-group full-width">
-            <label for="bot-skill-override">Bot Elo Target</label>
+            <label for="bot-skill-override">Opponent Rating Target</label>
             <select id="bot-skill-override">
               <option value="auto" selected>Auto-Match My Elo</option>
               <option value="700">Novice (~700 Elo)</option>
@@ -137,7 +143,7 @@
 
         <div id="post-game-card" class="post-game-card hidden">
           <div class="post-game-header">
-            <strong>Post-Game Report</strong>
+            <strong>Post-Match Report</strong>
             <span id="game-accuracy-badge" class="acc-pill">Accuracy: --%</span>
           </div>
           <p id="game-summary-stats" class="summary-stats"></p>
@@ -148,11 +154,11 @@
         </div>
 
         <div id="play-coach-banner" class="move-analysis-banner neutral">
-          Make a move or right-click squares/drag to draw analysis arrows.
+          Make a move or right-click squares/drag to draw tactical arrows.
         </div>
 
         <div class="move-history-box">
-          <h3>Move History <span class="hint-inline">Click any move to inspect</span></h3>
+          <h3>Scoresheet <span class="hint-inline">Click any ply to inspect</span></h3>
           <div id="move-list" class="move-list"></div>
         </div>
 
@@ -244,7 +250,7 @@
           <div class="panel-header-row">
             <div>
               <span class="hero-kicker">HALL OF RATINGS</span>
-              <h2>🏆 Elo Leaderboards</h2>
+              <h2>🏆 Club Elo Ladder</h2>
             </div>
             <button id="btn-refresh-leaderboard" class="btn secondary small-btn" type="button">↻ Refresh</button>
           </div>
@@ -365,10 +371,10 @@
   <div id="floating-piece" class="floating-piece hidden"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-  <script src="auth.js?v=9"></script>
+  <script src="auth.js?v=10"></script>
   <script src="engine.js?v=10"></script>
-  <script src="book.js?v=9"></script>
-  <script src="drills.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script src="book.js?v=10"></script>
+  <script src="drills.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
