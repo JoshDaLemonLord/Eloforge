@@ -869,18 +869,30 @@ function updateClockDisplay() {
   }
 }
 
-function getEffectiveBotElo() {
+function getEffectiveBotConfig() {
   const overrideEl = $('bot-skill-override');
-  const override = overrideEl ? overrideEl.value : 'auto';
-  if (override === 'auto') return userRating;
-  return parseInt(override, 10) || 1000;
+  const raw = overrideEl ? overrideEl.value : 'auto';
+  if (raw === 'auto') {
+    const profile = window.ChessEngine ? ChessEngine.getEloProfile(userRating) : { key: 'solid', name: 'EloForge Bot', elo: userRating };
+    return { styleOrElo: userRating, elo: userRating, label: `${profile.name} (${userRating} Elo)` };
+  }
+  if (window.ChessEngine && ChessEngine.BOT_STYLES && ChessEngine.BOT_STYLES[raw]) {
+    const style = ChessEngine.BOT_STYLES[raw];
+    return { styleOrElo: style.key, elo: style.elo, label: `${style.name} (${style.elo} Elo)` };
+  }
+  const numericElo = parseInt(raw, 10) || 1000;
+  return { styleOrElo: numericElo, elo: numericElo, label: `EloForge Bot (${numericElo} Elo)` };
+}
+
+function getEffectiveBotElo() {
+  return getEffectiveBotConfig().elo;
 }
 
 function updateOpponentLabel() {
   if (currentMode !== 'play' || !opponentNameEl) return;
-  const botElo = getEffectiveBotElo();
+  const bot = getEffectiveBotConfig();
   const side = playerColor === 'w' ? 'Black' : 'White';
-  opponentNameEl.textContent = `EloForge Bot (${botElo} Elo) • ${side}`;
+  opponentNameEl.textContent = `${bot.label} • ${side}`;
 }
 
 function getDisplayBoard() {
@@ -1223,10 +1235,10 @@ async function makeBotMove(sessionToken = gameSessionId) {
     return;
   }
 
-  const botElo = getEffectiveBotElo();
-  const profile = window.ChessEngine ? ChessEngine.getEloProfile(botElo) : { useBook: false };
-  const bookMove = (profile.useBook && window.OpeningBook) ? OpeningBook.lookupMove(game) : null;
-  const chosenMove = bookMove || (window.ChessEngine ? ChessEngine.findMoveForElo(game, botElo) : game.moves({ verbose: true })[0]);
+  const bot = getEffectiveBotConfig();
+  const profile = window.ChessEngine ? ChessEngine.getEloProfile(bot.styleOrElo) : { useBook: false, key: 'solid' };
+  const bookMove = (profile.useBook && window.OpeningBook) ? OpeningBook.lookupMove(game, profile.key) : null;
+  const chosenMove = bookMove || (window.ChessEngine ? ChessEngine.findMoveForElo(game, bot.styleOrElo) : game.moves({ verbose: true })[0]);
   isBotThinking = false;
   if (!chosenMove || sessionToken !== gameSessionId) return;
 
